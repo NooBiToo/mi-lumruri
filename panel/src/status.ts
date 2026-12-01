@@ -1,7 +1,7 @@
 // Логика экранов простой панели без DOM: состояние туннеля, ответы пользователя из настроек, устройства, тексты подбора Zapret.
 
 import type { Config, Lease, ListCatalog, ManageResponse, ZapretConfig, ZapretTestState } from './api'
-import { defaultSimple, fromConfig, normalizeMac, sortedProfiles, type KnownDevice, type Simple } from './simple'
+import { defaultSimple, engineName, fromConfig, hasServer, normalizeMac, sortedProfiles, type KnownDevice, type Simple } from './simple'
 import { AUTO, pickedByTest, strategyName } from './zapret'
 import { dateTag, plural, t } from './i18n'
 
@@ -48,7 +48,7 @@ export interface TunnelState { tone: Tone; title: string; detail: string | null 
 /** Состояние для строки вверху и экрана «Состояние»: простыми словами, без названий служб. */
 export function tunnelState(s: ManageResponse | null, c: Config | null, simple: Simple | null): TunnelState {
   const profile = c ? sortedProfiles(c.profiles)[0] : undefined
-  if (c && !profile?.endpoint) return { tone: 'idle', title: t('Сервер VPN не настроен'), detail: t('Откройте «Сервер» и вставьте ссылку от своего сервера.') }
+  if (c && !hasServer(profile)) return { tone: 'idle', title: t('Сервер VPN не настроен'), detail: t('Откройте «Сервер» и вставьте ссылку от своего сервера.') }
   const svc = s?.ok ? ((s.service ?? null) as ServiceStatus | null) : null
   // сбой применения важнее всего остального (и выключенного VPN): роутер работает не так, как показано на экранах
   const failed = svc && svc.engines?.service !== false && !s?.apply_pending ? applyFailure(svc) : null
@@ -70,7 +70,7 @@ export function tunnelState(s: ManageResponse | null, c: Config | null, simple: 
     return { tone: 'bad', title: t('Служба роутера не запущена'), detail: t('Настройки сохраняются, но не действуют. Перезагрузите роутер.') }
   }
   if (s.apply_pending) return { tone: 'warn', title: t('Применяю настройки…'), detail: t('Обычно это занимает несколько секунд.') }
-  const tt = svc.engines?.trusttunnel
+  const tt = svc.engines?.[profile ? engineName(profile) : 'trusttunnel']
   if (tt === true) return { tone: 'ok', title: t('VPN работает'), detail: null }
   if (tt === false || svc.protection === 'guard') {
     return profile?.on_failure === 'direct'

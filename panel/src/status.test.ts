@@ -43,6 +43,10 @@ describe('status', () => {
     const direct = { ...cfg, profiles: [{ ...profile, on_failure: 'direct' as const }] }
     expect(tunnelState(st({ engines: { service: true, trusttunnel: false } }), direct, on).tone).toBe('warn')
     expect(tunnelState(st({ engines: { service: true } }), cfg, defaultSimple()).title).toBe('VPN готов')
+    // сервер VLESS из подписки: адреса в endpoint нет, есть сводка proxy; процесс туннеля — singbox<n>
+    const vless = { ...fresh, profiles: [{ id: 'p1', name: 'EE', kind: 'vless' as const, on_failure: 'block' as const, tunnel: 0, proxy: { server: '31.77.253.129', port: 443 } }] }
+    expect(tunnelState(st({ engines: { service: true, singbox0: true } }), vless, on)).toEqual({ tone: 'ok', title: 'VPN работает', detail: null })
+    expect(tunnelState(st({ engines: { service: true, singbox0: false } }), vless, on).title).toBe('Нет связи с сервером VPN')
   })
 
   it('сбой применения: «Настройки не применены» с причиной, а не «Нет связи с сервером VPN»', () => {

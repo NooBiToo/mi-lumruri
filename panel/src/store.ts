@@ -4,7 +4,7 @@
 import { computed, ref } from 'vue'
 import { api, manage, type ApiResult, type Config, type Profile, type Issue, type Lan, type Lease, type ListsResponse, type ManageResponse, type ReplaceResponse, type SaveResponse, type ZapretConfig, type UpdateState } from './api'
 import { knownDevices, readSimple, tunnelState } from './status'
-import { HOME, sortedProfiles, toConfig, type KnownDevice, type Simple } from './simple'
+import { HOME, hasServer, sortedProfiles, toConfig, type KnownDevice, type Simple } from './simple'
 import { t } from './i18n'
 
 export const config = ref<Config | null>(null)
@@ -40,7 +40,7 @@ export const profiles = computed(() => sortedProfiles(config.value?.profiles ?? 
 export const selectedServer = ref<string | null>(null)
 export const profile = computed(() => profiles.value.find((p) => p.id === selectedServer.value) ?? profiles.value[0] ?? null)
 export const defaultProfile = computed(() => profiles.value[0] ?? null)
-export const serverReady = computed(() => profiles.value.some((p) => !!p.endpoint))
+export const serverReady = computed(() => profiles.value.some((p) => hasServer(p)))
 export const hasPassword = computed(() => !!(profile.value && secretsKnown.value.profiles[profile.value.id]))
 /** У профиля сохранена ссылка-подписка TrustTunnel (значение панель не получает). */
 export const hasSubscription = computed(() => !!(profile.value && secretsKnown.value.subscriptions[profile.value.id]))

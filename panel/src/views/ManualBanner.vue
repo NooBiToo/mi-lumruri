@@ -7,7 +7,7 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import { useConfirm } from 'primevue/useconfirm'
 import { build, config, configIssues, knownDevicesNow, loadAll, recoveryBase, save } from '../store'
-import { defaultSimple } from '../simple'
+import { defaultSimple, hasServer } from '../simple'
 import { t } from '../i18n'
 
 const props = defineProps<{ reason: string; broken?: boolean }>()
@@ -16,7 +16,7 @@ const busy = ref(false)
 const error = ref<string | null>(null)
 const invalid = computed(() => props.broken || configIssues.value.length > 0)
 const base = () => recoveryBase(props.broken ? null : config.value, configIssues.value)
-const keepsServer = computed(() => !!base().profiles[0]?.endpoint)
+const keepsServer = computed(() => hasServer(base().profiles[0]))
 
 function ask() {
   confirm.require({

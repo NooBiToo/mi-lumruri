@@ -14,7 +14,7 @@ import StatsCard from '../components/StatsCard.vue'
 
 const emit = defineEmits<{ navigate: [tab: 'server' | 'sites' | 'devices' | 'more'] }>()
 
-const host = computed(() => profile.value?.endpoint ? (profile.value.endpoint.sni || profile.value.endpoint.server) : null)
+const host = computed(() => profile.value?.endpoint ? (profile.value.endpoint.sni || profile.value.endpoint.server) : (profile.value?.proxy?.server ?? null))
 const nothingSelected = computed(() => !!simple.value && simple.value.mode === 'selected' && !simple.value.services.length && !simple.value.customDomains.length)
 // названия из каталога списков — данные; перевод есть в словаре разделов «Сайты» (i18n/*/sites.ts)
 const named = (ids: string[]) => ids.map((id) => ({ id, name: t(catalog.value?.services.find((x) => x.id === id)?.name ?? id) }))

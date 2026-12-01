@@ -14,7 +14,7 @@ use crate::model::ProfileKind;
 use crate::proxy::ProxyInfo;
 
 /// Ссылок в подписке не больше (остальные пропускаются).
-pub const MAX_ENTRIES: usize = 200;
+pub const MAX_ENTRIES: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Entry {

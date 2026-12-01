@@ -138,6 +138,19 @@ function cleanName(n: string | undefined): string {
 
 const group = (id: string, name: string, destinations: Destination[]): Group => ({ id, name, destinations })
 
+/** Сервер задан: TrustTunnel — адрес в `endpoint`, модули (VLESS, Hysteria2, Trojan, Shadowsocks, AmneziaWG) — сводка `proxy`. */
+export function hasServer(p: { endpoint?: unknown; proxy?: unknown } | null | undefined): boolean {
+  return !!(p?.endpoint || p?.proxy)
+}
+
+/** Имя процесса туннеля профиля в status.json (`engines`): trusttunnel, trusttunnel<n>, singbox<n>, awg<n> (mitt-lib.sh: tun_procs). */
+export function engineName(p: { kind?: string; tunnel?: number }): string {
+  const n = p.tunnel ?? 0
+  if (p.kind === 'amneziawg') return `awg${n}`
+  if (p.kind && p.kind !== 'trusttunnel') return `singbox${n}`
+  return n === 0 ? 'trusttunnel' : `trusttunnel${n}`
+}
+
 /** Профили по номеру туннеля; первый — сервер по умолчанию. */
 export function sortedProfiles<T extends { tunnel?: number }>(profiles: T[]): T[] {
   return [...profiles].sort((a, b) => (a.tunnel ?? 0) - (b.tunnel ?? 0))

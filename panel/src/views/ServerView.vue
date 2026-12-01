@@ -14,6 +14,7 @@ import { emptyProfileForm, formToProfile, formToSecret, profileToForm, type Prof
 import { parseServer, TLS_PROFILES } from '../serverConfig'
 import { build, config, freeTunnel, hasPassword, hasSubscription, knownDevicesNow, loadConfig, loadSecrets, notify, profile, profiles, save, selectedServer, simple, tunnel, withProfile } from '../store'
 import { when } from '../status'
+import { hasServer } from '../simple'
 import { t } from '../i18n'
 import Segmented from '../components/Segmented.vue'
 import BackupServer from '../components/BackupServer.vue'
@@ -41,7 +42,7 @@ const pristine = ref(JSON.stringify(form.value))
 const dirty = computed(() => JSON.stringify(form.value) !== pristine.value)
 function resetForm() { form.value = formFrom(); pristine.value = JSON.stringify(form.value); pasted.value = ''; parsed.value = null; error.value = null; done.value = false }
 watch(profile, () => { if (!dirty.value && !adding.value) resetForm() })
-const firstTime = computed(() => adding.value || !profile.value?.endpoint)
+const firstTime = computed(() => adding.value || !hasServer(profile.value))
 const many = computed(() => profiles.value.length > 1)
 function pick(id: string) { adding.value = false; selectedServer.value = id; confirmDelete.value = false; resetForm() }
 function startAdding() {

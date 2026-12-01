@@ -19,7 +19,7 @@ for f in "$STATE"/sub/*.json; do
   grep -q "^$id " "$LIST" || rm -f "$f" "$STATE/sub/$id.ping"
 done
 js() { printf '%s' "$1" | tr -d '"\\' | tr '\n\r\t' '   ' | cut -c1-300; }
-# задержка до серверов последнего списка подписки (TCP-подключение с роутера, по 8 сразу) → $STATE/sub/<id>.ping:
+# задержка до серверов последнего списка подписки (TCP-подключение с роутера, по 16 сразу) → $STATE/sub/<id>.ping:
 # «хост порт мс|-»; Hysteria2 работает по UDP — TCP-замер к нему ничего не скажет, «-»
 sub_ping() {
   local id="$1" h p k n=0 t="$R/tmp/mitt-sub.$$.ping"
@@ -30,7 +30,7 @@ sub_ping() {
     n=$((n + 1))
     if [ "$k" = hysteria2 ]; then echo "$h $p -" >"$t.$n"
     else ( v="$(ping_ms "$h" "$p")"; echo "$h $p ${v:--}" >"$t.$n" ) & fi
-    [ $((n % 8)) -eq 0 ] && wait
+    [ $((n % 16)) -eq 0 ] && wait
   done <"$t.list"
   wait
   rm -f "$t.list"
