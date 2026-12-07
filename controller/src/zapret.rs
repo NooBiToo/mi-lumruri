@@ -123,13 +123,13 @@ fn what(k: Kind) -> &'static str {
     }
 }
 
-/// Профили по порядку проверки nfqws2 (первый подходящий): постоянные, YouTube, общая стратегия, QUIC (UDP — с TCP не
-/// пересекается).
+/// Профили по порядку проверки nfqws2 (первый подходящий): постоянные, YouTube, QUIC (UDP — с TCP не пересекается),
+/// общая стратегия — последней: без списка хостов она перехватила бы весь TCP.
 pub fn selected(cfg: &ZapretConfig) -> Vec<&'static ZProfile> {
     let c = catalog();
     // неизвестный выбор отклоняет проверка настроек; здесь на всякий случай — круговой режим
     let pick = |kind, id: &str| &c.find(kind, id).or_else(|| c.find(kind, AUTO)).expect("auto есть в каталоге").profiles;
-    c.always.iter().chain(pick(Kind::Youtube, &cfg.youtube)).chain(pick(Kind::General, &cfg.strategy)).chain(pick(Kind::Quic, &cfg.quic)).collect()
+    c.always.iter().chain(pick(Kind::Youtube, &cfg.youtube)).chain(pick(Kind::Quic, &cfg.quic)).chain(pick(Kind::General, &cfg.strategy)).collect()
 }
 
 /// Имена блобов в параметрах `--lua-desync` (`blob=`, `seqovl_pattern=`, `pattern=`).
@@ -245,7 +245,7 @@ mod tests {
             assert!(profiles.iter().any(|p| p.args.iter().any(|a| blob_refs(a).any(|x| x == b))), "лишний блоб {b}");
             assert!(f.ends_with(".bin") && !f.contains('/'), "{f}");
         }
-        let ids: BTreeSet<(&str, bool)> = c.strategies.iter().map(|s| (s.id.as_str(), s.kind == Kind::General)).collect();
+        let ids: BTreeSet<(&str, String)> = c.strategies.iter().map(|s| (s.id.as_str(), format!("{:?}", s.kind))).collect();
         assert_eq!(ids.len(), c.strategies.len(), "id стратегий уникальны в своём виде");
         assert!(c.find(Kind::General, AUTO).is_some() && c.find(Kind::Youtube, AUTO).is_some() && c.find(Kind::Quic, AUTO).is_some());
         for e in &c.extras {
@@ -339,8 +339,8 @@ mod tests {
         assert_eq!(p.len(), 6);
         assert_eq!(p[0].hostlist.as_deref(), Some("discord"));
         assert!(std::ptr::eq(p[3], &catalog().find(Kind::Youtube, AUTO).unwrap().profiles[0]));
-        assert!(std::ptr::eq(p[4], &catalog().find(Kind::General, AUTO).unwrap().profiles[0]));
-        assert!(std::ptr::eq(p[5], &catalog().find(Kind::Quic, AUTO).unwrap().profiles[0]));
+        assert!(std::ptr::eq(p[4], &catalog().find(Kind::Quic, AUTO).unwrap().profiles[0]));
+        assert!(std::ptr::eq(p[5], &catalog().find(Kind::General, AUTO).unwrap().profiles[0]));
         assert_eq!(
             queue(&ZapretConfig::default()),
             [(Proto::Tcp, "443,2053,2083,2087,2096,8443".to_string()), (Proto::Udp, "443,19294-19344,50000-50100".to_string())]
