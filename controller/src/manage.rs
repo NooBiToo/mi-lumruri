@@ -167,12 +167,17 @@ fn upsert<T: Clone>(v: &mut Vec<T>, item: T, id: impl Fn(&T) -> &str, max: usize
     }
 }
 
-/// Номер туннеля профиля: у существующего — прежний (не сдвигается), у нового — первый свободный.
+/// Номер туннеля профиля: у существующего — прежний (не сдвигается), у нового — первый свободный после занятых.
 fn tunnel_for(profiles: &[Profile], pr: &Profile) -> u8 {
     if let Some(old) = profiles.iter().find(|x| x.id == pr.id) {
         return old.tunnel;
     }
-    (0..=crate::plan::MAX_TUN).find(|n| !profiles.iter().any(|x| x.tunnel == *n)).unwrap_or(crate::plan::MAX_TUN + 1)
+    // после всех занятых номеров: младший номер — сервер по умолчанию, новый сервер им не становится
+    let after = profiles.iter().map(|x| x.tunnel.saturating_add(1)).max().unwrap_or(0);
+    (after..=crate::plan::MAX_TUN)
+        .chain(0..after)
+        .find(|n| !profiles.iter().any(|x| x.tunnel == *n))
+        .unwrap_or(crate::plan::MAX_TUN + 1)
 }
 
 fn remove<T>(v: &mut Vec<T>, key: &str, id: impl Fn(&T) -> &str) -> Result<&'static str, Vec<Issue>> {

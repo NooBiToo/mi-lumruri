@@ -40,6 +40,9 @@ describe('status', () => {
     expect(tunnelState(st({ engines: { service: true, trusttunnel: true } }, { apply_pending: true }), cfg, on).title).toBe('Применяю настройки…')
     expect(tunnelState(st({ engines: { service: true, trusttunnel: true } }), cfg, on)).toEqual({ tone: 'ok', title: 'VPN работает', detail: null })
     expect(tunnelState(st({ engines: { service: true, trusttunnel: false } }), cfg, on).tone).toBe('bad')
+    // процесс жив, но к серверу не подключён — «Нет связи», а не «VPN работает»
+    expect(tunnelState(st({ engines: { service: true, trusttunnel: true }, connected: { trusttunnel: false } }), cfg, on)).toMatchObject({ tone: 'bad', title: 'Нет связи с сервером VPN' })
+    expect(tunnelState(st({ engines: { service: true, trusttunnel: true }, connected: { trusttunnel: true } }), cfg, on).title).toBe('VPN работает')
     const direct = { ...cfg, profiles: [{ ...profile, on_failure: 'direct' as const }] }
     expect(tunnelState(st({ engines: { service: true, trusttunnel: false } }), direct, on).tone).toBe('warn')
     expect(tunnelState(st({ engines: { service: true } }), cfg, defaultSimple()).title).toBe('VPN готов')

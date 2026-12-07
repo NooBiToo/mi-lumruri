@@ -19,6 +19,8 @@ export default {
   "Первые модули — VLESS и Hysteria2, затем AmneziaWG — появятся в следующих обновлениях. Установка — здесь, одной кнопкой.": "The first modules, VLESS and Hysteria2 and then AmneziaWG, arrive in the next updates. You install them here with one button.",
   "Новые протоколы VPN и флешка для них": "New VPN protocols and the USB drive for them",
   "Сервер {n}": "Server {n}",
+  "Сделать сервером по умолчанию": "Make default server",
+  "Сервер «{name}» теперь по умолчанию": "Server “{name}” is now the default",
   "Серверов не больше 16": "No more than 16 servers",
   "Сервер «{name}» удалён": "Server “{name}” removed",
   "Серверы": "Servers",

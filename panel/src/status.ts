@@ -13,6 +13,8 @@ export interface ServiceStatus {
   release?: string
   protection?: 'full' | 'guard' | 'none' | string
   engines?: Record<string, boolean>
+  /** Туннели с живым процессом: подключён ли клиент к серверу (нет поля у старой версии службы — тогда судим по engines). */
+  connected?: Record<string, boolean>
   last_apply?: { tag?: string; exit?: number; at?: number } | null
   /** Итог последнего рендера настроек: не прошёл — роутер работает по прежним. */
   render?: { ok?: boolean; at?: number; error?: string } | null
@@ -70,7 +72,9 @@ export function tunnelState(s: ManageResponse | null, c: Config | null, simple: 
     return { tone: 'bad', title: t('Служба роутера не запущена'), detail: t('Настройки сохраняются, но не действуют. Перезагрузите роутер.') }
   }
   if (s.apply_pending) return { tone: 'warn', title: t('Применяю настройки…'), detail: t('Обычно это занимает несколько секунд.') }
-  const tt = svc.engines?.[profile ? engineName(profile) : 'trusttunnel']
+  const name = profile ? engineName(profile) : 'trusttunnel'
+  // процесс жив, но клиент не подключён к серверу — это не «VPN работает»
+  const tt = svc.engines?.[name] === true && svc.connected?.[name] === false ? false : svc.engines?.[name]
   if (tt === true) return { tone: 'ok', title: t('VPN работает'), detail: null }
   if (tt === false || svc.protection === 'guard') {
     return profile?.on_failure === 'direct'

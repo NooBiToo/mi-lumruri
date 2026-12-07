@@ -536,11 +536,24 @@ status_write() {
   for n in $(tun_procs) nfqws2 tgws nginx uhttpd service; do
     if pid_alive "$n"; then e="$e\"$n\":true,"; elif [ -f "$STATE/$n.wanted" ]; then e="$e\"$n\":false,"; fi
   done
+  # connected — туннели, чей процесс жив: true только если клиент ещё и подключён к серверу (TrustTunnel: последнее
+  # состояние в журнале VPN_SS_CONNECTED; у sing-box и AmneziaWG такого состояния нет — достаточно готового TUN).
+  # Живой процесс без связи с сервером («engines» true) — не «VPN работает».
+  local c="" st ok
+  for n in $(tun_nums); do
+    tun_ctx "$n"; pid_alive "$TP" || continue
+    ok=false
+    if [ "$TE" = trusttunnel ]; then
+      st="$(tail -n 200 "$TL" 2>/dev/null | grep -o 'VPN_SS_[A-Z_]*' | tail -n 1)"
+      [ "$st" = VPN_SS_CONNECTED ] && tun_ready "$TD" && ok=true
+    else tun_ready "$TD" && ok=true; fi
+    c="$c\"$TP\":$ok,"
+  done
   # render — итог последнего рендера (ok, error), apply — последнего полного применения (exit, error)
   # endpoint — к какому серверу подключён клиент: primary или backup (запасной задан и связи с основным нет)
   local ep; ep="$(cat "$STATE/endpoint" 2>/dev/null)"; [ -f "$RENDER/client-backup.toml" ] || ep=""; [ -n "$ep" ] || ep=primary
-  printf '{"at":%s,"release":"%s","protection":"%s","endpoint":"%s","engines":{%s},"last_apply":%s,"render":%s,"apply":%s}\n' "$(date +%s)" "$(basename "$(cat "$RUN/.release" 2>/dev/null)")" \
-    "$(cat "$STATE/protection" 2>/dev/null || echo none)" "$ep" "${e%,}" "$(cat "$STATE/last-apply.json" 2>/dev/null || echo null)" \
+  printf '{"at":%s,"release":"%s","protection":"%s","endpoint":"%s","engines":{%s},"connected":{%s},"last_apply":%s,"render":%s,"apply":%s}\n' "$(date +%s)" "$(basename "$(cat "$RUN/.release" 2>/dev/null)")" \
+    "$(cat "$STATE/protection" 2>/dev/null || echo none)" "$ep" "${e%,}" "${c%,}" "$(cat "$STATE/last-apply.json" 2>/dev/null || echo null)" \
     "$(cat "$STATE/last-render.json" 2>/dev/null || echo null)" "$(cat "$STATE/full-apply.json" 2>/dev/null || echo null)" >"$STATE/status.json.t" && mv -f "$STATE/status.json.t" "$STATE/status.json"
 }
 

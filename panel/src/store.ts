@@ -51,9 +51,15 @@ export function withProfile(c: Config, p: Profile): Config {
   const i = c.profiles.findIndex((x) => x.id === p.id)
   return { ...c, profiles: i < 0 ? [...c.profiles, p] : c.profiles.map((x, j) => (j === i ? p : x)) }
 }
-/** Номер туннеля для нового сервера: первый свободный 0..15 (-1 — свободных нет). */
+/**
+ * Номер туннеля для нового сервера (-1 — свободных нет). Сервер с наименьшим номером — по умолчанию, поэтому новый
+ * получает номер после всех занятых: освободившийся младший номер сделал бы его сервером по умолчанию.
+ * Когда за последним номером места нет — первый свободный.
+ */
 export function freeTunnel(c: Config): number {
-  for (let n = 0; n <= 15; n++) if (!c.profiles.some((p) => (p.tunnel ?? 0) === n)) return n
+  const used = new Set(c.profiles.map((p) => p.tunnel ?? 0))
+  for (let n = used.size ? Math.max(...used) + 1 : 0; n <= 15; n++) if (!used.has(n)) return n
+  for (let n = 0; n <= 15; n++) if (!used.has(n)) return n
   return -1
 }
 export const tunnel = computed(() => tunnelState(service.value, config.value, simple.value))

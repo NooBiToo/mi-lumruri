@@ -69,6 +69,23 @@ async function removeServer() {
   const r = await save(next, t('Сервер «{name}» удалён', { name: p.name }))
   if (r.ok) { selectedServer.value = null; resetForm() }
 }
+// ---- сервер по умолчанию: тот, у кого наименьший номер туннеля; смена — обмен номерами с текущим ----
+const canMakeDefault = computed(() => many.value && !adding.value && !!profile.value && profile.value.id !== profiles.value[0]?.id)
+async function makeDefault() {
+  const c = config.value
+  const p = profile.value
+  const cur = profiles.value[0]
+  if (!c || !p || !cur || p.id === cur.id) return
+  const [a, b] = [cur.tunnel ?? 0, p.tunnel ?? 0]
+  const withTunnel = (x: Profile, n: number): Profile => { const { tunnel: _t, ...rest } = x; return n ? { ...rest, tunnel: n } : rest }
+  const base: Config = { ...c, profiles: c.profiles.map((x) => (x.id === p.id ? withTunnel(x, a) : x.id === cur.id ? withTunnel(x, b) : x)) }
+  // правила простого вида ссылаются на сервер по умолчанию — пересобираются под нового; сервисы, которые были на нём
+  // отдельно, теперь и так идут по умолчанию
+  let next: Config | string = base
+  if (simple.value) next = build({ ...simple.value, serviceServer: omit(simple.value.serviceServer, p.id), domainServer: omit(simple.value.domainServer, p.id), deviceServer: omit(simple.value.deviceServer, p.id) }, knownDevicesNow(), base)
+  if (typeof next === 'string') { notify.show('error', t('Не получилось'), next); return }
+  await save(next, t('Сервер «{name}» теперь по умолчанию', { name: p.name }))
+}
 const advanced = ref(false)
 const FAILURE = computed(() => [{ value: 'block' as const, label: t('Не открывать') }, { value: 'direct' as const, label: t('Открывать напрямую') }])
 const tlsLabel = (id: TlsProfile): string => ({
@@ -345,6 +362,7 @@ const nothingSelected = computed(() => !!simple.value && simple.value.mode === '
           :severity="confirmDelete ? 'danger' : 'secondary'" variant="text" @click="removeServer">
           <template #icon><Trash2 :size="16" class="p-button-icon-left" aria-hidden="true" /></template>
         </Button>
+        <Button v-if="canMakeDefault" :label="t('Сделать сервером по умолчанию')" size="small" severity="secondary" variant="text" @click="makeDefault" />
         <span v-if="confirmDelete" class="hint">{{ t('Его сайты и устройства перейдут на сервер по умолчанию.') }}</span>
       </div>
     </div>

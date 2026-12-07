@@ -145,7 +145,7 @@ fi
 # программы, которые падают и перезапускаются по кругу (служба проверяет их раз в несколько секунд)
 # считаются только перезапуски за последние 10 минут (служба пишет их время в $STATE/restarts)
 since=$(( $(date +%s) - 600 )); loop=""; recent=""
-for e in trusttunnel nfqws2 dnsproxy dnstunnel tgws; do
+for e in $(tun_procs) nfqws2 dnsproxy dnstunnel tgws; do
   c=$(awk -v s="$since" -v e="$e" '$1 >= s && $2 == e' "$STATE/restarts" 2>/dev/null | wc -l)
   if [ "$c" -ge 3 ]; then
     last="$(tail -n 1 "$LOG/$e.log" 2>/dev/null | cut -c1-120)"
