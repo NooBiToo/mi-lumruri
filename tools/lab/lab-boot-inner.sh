@@ -50,7 +50,7 @@ for n in mi-tt-ctl mi-tt-admin mi-tt-dns; do printf '#!/bin/sh\nexec %s "$0.arm6
 # nfqws2 — x86_64 той же версии zapret2, что aarch64 в пакете (очередь NFQUEUE под qemu-user не проверяется); файл лежит
 # рядом с Lua, блобами и списками хостов пакета, поэтому --chdir (каталог программы) — тот же, что на роутере.
 # В namespace отображён только uid/gid 0: сброс привилегий — к --uid=0:0, setgroups — через seccomp-обёртку (только лаборатория)
-cp "$ROOT/.tools/lab/zapret2/zapret2-v1.0.7/binaries/linux-x86_64/nfqws2" "$LB/nfqws2.x86"
+cp "$ROOT/.tools/lab/zapret2/zapret2-v1.0.8/binaries/linux-x86_64/nfqws2" "$LB/nfqws2.x86"
 printf '#!/bin/sh\nexec %s -I %s "${0%%/*}/nfqws2.x86" "$@" --uid=0:0\n' "$(command -v python3)" "$ROOT/tools/lab/nosetgroups.py" >"$LB/nfqws2"
 printf '#!/bin/sh\nexec %s "$@"\n' "$TTCLIENT" >"$LB/trusttunnel_client"
 chmod +x "$LB"/*

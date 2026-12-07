@@ -70,7 +70,7 @@ export interface DnsConfig {
   tunnel_profile?: string
 }
 /** Выбор стратегий Zapret (controller/src/model.rs): `auto` — круговой режим, иначе id стратегии каталога. */
-export interface ZapretConfig { strategy: string; youtube: string }
+export interface ZapretConfig { strategy: string; youtube: string; /** Способ для YouTube по QUIC; без поля — по умолчанию. */ quic?: string }
 /** Секреты профиля: поля без значения не меняются; пустая ссылка-подписка — удалить её. */
 export interface ProfileSecret { password?: string; subscription_url?: string; backup_password?: string; link?: string }
 

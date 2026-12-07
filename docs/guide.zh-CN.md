@@ -362,7 +362,7 @@ VPN 关闭期间列表中网站的处理方式，在「网站」页面的「哪�
 
 Zapret（来自 [zapret2](https://github.com/bol-van/zapret2) 的 nfqws2）会修改连接的前几个数据包，使运营商的设备无法识别所访问的网站。它不需要 VPN，只作用于直连的网站。VPN 列表中的网站不经过它。
 
-**开箱即用。** 默认绕过方法为「自动（推荐）」。对每个网站，nfqws2 从第一个策略开始尝试，如果与该网站的连接连续三次失败，就切换到下一个策略。策略集取自 [Zapret-Manager](https://github.com/StressOzz/Zapret-Manager)：一套用于 HTTPS 网站的通用策略，以及分别用于 YouTube、Discord（包括 UDP 语音）和基于 QUIC 的 YouTube 的策略。
+**开箱即用。** 默认绕过方法为「自动（推荐）」。对每个网站，nfqws2 从第一个策略开始尝试，如果与该网站的连接连续三次失败，就切换到下一个策略。策略集取自 [Zapret-Manager](https://github.com/StressOzz/Zapret-Manager)：一套用于 HTTPS 网站的通用策略，以及分别用于 YouTube、Discord（包括 UDP 语音）和基于 QUIC 的 YouTube 的策略。YouTube 的 QUIC 方案（UDP 443）在 Zapret 页面的「YouTube（QUIC）」一栏手动选择：「默认」或 13 个现成方案，自动测试不会检查它们。额外的 YouTube 策略和 QUIC 方案取自 [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)（MIT）。
 
 **「选择方法」**（位于「Zapret」页面，在 DPI 绕过处于使用中且配置已保存时可用）。路由器在不干扰网络的情况下单独测试各策略：在独立队列上运行单独的 nfqws2，并从专用端口发出 `curl` 测试请求。在此期间，家中设备继续按原有配置工作。测试目标为 YouTube、Discord 以及一组托管和 CDN 站点。先在不使用 Zapret 的情况下测试，再逐一测试通用策略集中的每个策略。如果 YouTube 在不使用 Zapret 时打不开，还会单独测试 YouTube 策略。服务器有响应（451 状态码除外）且响应未中断，即视为网站可以打开。挑选期间与正常运行时一样，Discord 网站由固定的 Discord 配置处理，因此不影响策略选择。挑选需要几分钟，进度显示在面板中。如果 Zapret 当前不生效（VPN 已关闭，或者所有设备的所有网站都无例外地走 VPN），则不显示该按钮，而是显示说明。
 

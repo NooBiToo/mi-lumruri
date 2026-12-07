@@ -7,7 +7,7 @@ Workflow **BE7000 ARM64** (`.github/workflows/build.yml`) запускается
 1. Проверка сценариев роутера (`package/install.sh`, `package/scripts/*.sh`, `tools/device/*.sh`): `sh -n`, `tools/lint-sh.py` — конструкции, которых нет в штатном BusyBox ash 1.25.1 или которые ведут себя в нём иначе (например, дробный `sleep`, `[[ … ]]`, `echo -e`), и `shellcheck -s sh -S error`. Строку можно разрешить комментарием `# lint-sh: allow <причина>`.
 2. Тесты и сборка контроллера: `cargo test --locked`, `cargo build --locked --release --target aarch64-unknown-linux-musl` (Rust 1.100.0 из `controller/rust-toolchain.toml`).
 3. Тесты и сборка панели: `npm ci`, `npm test`, `npm run build`; затем сквозные тесты `npx playwright test` — собранная панель на HTTPS-стенде с настоящим контроллером (вход, настройки, языки, резервная копия).
-4. Загрузка zapret2 v1.0.7: `tools/lab/fetch-zapret.sh`.
+4. Загрузка zapret2 v1.0.8: `tools/lab/fetch-zapret.sh`.
 5. Пакет с подписью: `node tools/package.mjs --version ci-<первые 12 символов коммита> --key <ключ>`. Клиент TrustTunnel v1.3.0 для aarch64 скрипт скачивает сам.
 6. Проверка: `tools/test-install.py`, `mi-tt-admin release verify` для собранного пакета, `SHA256SUMS` в сводке запуска.
 

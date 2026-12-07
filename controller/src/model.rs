@@ -324,6 +324,14 @@ pub struct ZapretConfig {
     pub strategy: String,
     /// Стратегия для YouTube: `auto` или id YouTube-стратегии каталога.
     pub youtube: String,
+    /// Способ обхода для YouTube по QUIC (UDP 443): `auto` — по умолчанию или id QUIC-стратегии каталога.
+    #[serde(skip_serializing_if = "is_auto")]
+    pub quic: String,
+}
+
+#[allow(clippy::ptr_arg)] // сигнатура задана serde: skip_serializing_if получает &String
+fn is_auto(s: &String) -> bool {
+    s == "auto"
 }
 
 /// Раздел `zapret` как он записан: новый вид или вид 0.2.0.
@@ -332,6 +340,7 @@ pub struct ZapretConfig {
 struct RawZapret {
     strategy: Option<String>,
     youtube: Option<String>,
+    quic: Option<String>,
     pos: Option<serde_json::Value>,
     tcp_ports: Option<serde_json::Value>,
 }
@@ -344,9 +353,9 @@ impl TryFrom<RawZapret> for ZapretConfig {
             return Ok(ZapretConfig::default());
         }
         if let Some(f) = [("pos", &r.pos), ("tcp_ports", &r.tcp_ports)].iter().find_map(|(n, v)| v.as_ref().map(|_| *n)) {
-            return Err(format!("unknown field `{f}`, expected `strategy` or `youtube`"));
+            return Err(format!("unknown field `{f}`, expected `strategy`, `youtube` or `quic`"));
         }
-        Ok(ZapretConfig { strategy: r.strategy.unwrap_or_else(auto), youtube: r.youtube.unwrap_or_else(auto) })
+        Ok(ZapretConfig { strategy: r.strategy.unwrap_or_else(auto), youtube: r.youtube.unwrap_or_else(auto), quic: r.quic.unwrap_or_else(auto) })
     }
 }
 
@@ -356,7 +365,7 @@ fn auto() -> String {
 
 impl Default for ZapretConfig {
     fn default() -> Self {
-        ZapretConfig { strategy: auto(), youtube: auto() }
+        ZapretConfig { strategy: auto(), youtube: auto(), quic: auto() }
     }
 }
 

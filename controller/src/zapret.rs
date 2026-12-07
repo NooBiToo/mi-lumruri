@@ -1,7 +1,7 @@
 //! Каталог стратегий Zapret (zapret2, nfqws2) и аргументы nfqws2 по выбору из него.
 //! Стратегии взяты из StressOzz/Zapret-Manager (Apache-2.0, см. NOTICE): общая и YouTube — круговой режим
 //! (`circular` сам переключает стратегию для сайта, соединения с которым срываются) или одна из его групп;
-//! постоянные профили — Discord (TLS, discord.media, голос по UDP) и YouTube по QUIC.
+//! постоянные профили — Discord (TLS, discord.media, голос по UDP); YouTube по QUIC — отдельный выбор (вид `quic`).
 //! Блобы и списки хостов лежат рядом с nfqws2 (`--chdir` без пути = каталог программы).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,9 +21,21 @@ pub struct Catalog {
     pub blobs: BTreeMap<String, String>,
     /// Список хостов (`youtube`, `discord`) → файл.
     pub hostlists: BTreeMap<String, String>,
+    /// Дополнительные Lua: сценарий подключается (`--lua-init`), только если аргумент стратегии вызывает `when`.
+    #[serde(default)]
+    pub extras: Vec<Extra>,
     /// Постоянные профили: действуют при любом выборе стратегий.
     pub always: Vec<ZProfile>,
     pub strategies: Vec<Strategy>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Extra {
+    /// Имя функции `--lua-desync`, ради которой нужен сценарий.
+    pub when: String,
+    /// Файл `*.lua.gz` рядом с nfqws2.
+    pub lua: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -32,6 +44,10 @@ pub struct Strategy {
     pub id: String,
     pub name: String,
     pub kind: Kind,
+    /// Совпадает по аргументам с другой стратегией того же вида: выбрать её можно (id мог быть сохранён раньше),
+    /// но подбор её не проверяет — результат был бы тем же.
+    #[serde(default)]
+    pub same_as: Option<String>,
     pub profiles: Vec<ZProfile>,
 }
 
@@ -40,6 +56,8 @@ pub struct Strategy {
 pub enum Kind {
     General,
     Youtube,
+    /// YouTube по QUIC (UDP 443): профиль выбирается отдельно, подбор его не проверяет.
+    Quic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -101,15 +119,17 @@ fn what(k: Kind) -> &'static str {
     match k {
         Kind::General => "для всех сайтов",
         Kind::Youtube => "для YouTube",
+        Kind::Quic => "для QUIC",
     }
 }
 
-/// Профили по порядку проверки nfqws2 (первый подходящий): постоянные, YouTube, общая стратегия.
+/// Профили по порядку проверки nfqws2 (первый подходящий): постоянные, YouTube, общая стратегия, QUIC (UDP — с TCP не
+/// пересекается).
 pub fn selected(cfg: &ZapretConfig) -> Vec<&'static ZProfile> {
     let c = catalog();
     // неизвестный выбор отклоняет проверка настроек; здесь на всякий случай — круговой режим
     let pick = |kind, id: &str| &c.find(kind, id).or_else(|| c.find(kind, AUTO)).expect("auto есть в каталоге").profiles;
-    c.always.iter().chain(pick(Kind::Youtube, &cfg.youtube)).chain(pick(Kind::General, &cfg.strategy)).collect()
+    c.always.iter().chain(pick(Kind::Youtube, &cfg.youtube)).chain(pick(Kind::General, &cfg.strategy)).chain(pick(Kind::Quic, &cfg.quic)).collect()
 }
 
 /// Имена блобов в параметрах `--lua-desync` (`blob=`, `seqovl_pattern=`, `pattern=`).
@@ -127,9 +147,9 @@ pub fn nfqws2_args(cfg: &ZapretConfig, qnum: u16) -> Vec<String> {
     render_args(&selected(cfg), qnum)
 }
 
-/// Стратегии каталога одного вида, кроме кругового режима, — кандидаты подбора, по порядку каталога.
+/// Стратегии каталога одного вида, кроме кругового режима и повторов (`same_as`), — кандидаты подбора, по порядку каталога.
 pub fn candidates(kind: Kind) -> Vec<&'static str> {
-    catalog().strategies.iter().filter(|s| s.kind == kind && s.id != AUTO).map(|s| s.id.as_str()).collect()
+    catalog().strategies.iter().filter(|s| s.kind == kind && s.id != AUTO && s.same_as.is_none()).map(|s| s.id.as_str()).collect()
 }
 
 /// Аргументы nfqws2 для проверки одной стратегии (подбор на роутере): постоянные TCP-профили (Discord) в том же
@@ -151,6 +171,15 @@ fn render_args(profiles: &[&ZProfile], qnum: u16) -> Vec<String> {
     let used: BTreeSet<&str> = profiles.iter().flat_map(|p| p.args.iter().flat_map(|a| blob_refs(a))).collect();
     let mut a: Vec<String> = vec![format!("--qnum={qnum}"), format!("--fwmark=0x{ZAPRET_DESYNC_MARK:x}"), "--chdir".into()];
     a.extend(["zapret-lib", "zapret-antidpi", "zapret-auto"].map(|l| format!("--lua-init=@{l}.lua.gz")));
+    // сценарии каталога подключаются только вместе с использующей их стратегией
+    let mut extra: Vec<&str> = Vec::new();
+    for e in &c.extras {
+        let calls = |a: &String| a.strip_prefix("--lua-desync=").is_some_and(|d| d.split(':').next() == Some(e.when.as_str()));
+        if profiles.iter().any(|p| p.args.iter().any(calls)) && !extra.contains(&e.lua.as_str()) {
+            extra.push(&e.lua);
+        }
+    }
+    a.extend(extra.into_iter().map(|l| format!("--lua-init=@{l}")));
     a.extend(c.blobs.iter().filter(|(n, _)| used.contains(n.as_str())).map(|(n, f)| format!("--blob={n}:@{f}")));
     for (i, p) in profiles.iter().enumerate() {
         if i > 0 {
@@ -218,16 +247,58 @@ mod tests {
         }
         let ids: BTreeSet<(&str, bool)> = c.strategies.iter().map(|s| (s.id.as_str(), s.kind == Kind::General)).collect();
         assert_eq!(ids.len(), c.strategies.len(), "id стратегий уникальны в своём виде");
-        assert!(c.find(Kind::General, AUTO).is_some() && c.find(Kind::Youtube, AUTO).is_some());
+        assert!(c.find(Kind::General, AUTO).is_some() && c.find(Kind::Youtube, AUTO).is_some() && c.find(Kind::Quic, AUTO).is_some());
+        for e in &c.extras {
+            assert!(e.lua.ends_with(".lua.gz") && !e.lua.contains('/'), "{}", e.lua);
+            assert!(c.strategies.iter().any(|s| s.profiles.iter().any(|p| p.args.iter().any(|a| a.starts_with(&format!("--lua-desync={}", e.when))))), "лишний сценарий {}", e.lua);
+        }
         assert!(c.strategies.iter().filter(|s| s.kind == Kind::General).count() >= 8);
         for s in &c.strategies {
             assert!(!s.profiles.is_empty() && !s.name.is_empty(), "{}", s.id);
             let circular = s.profiles.iter().any(|p| p.args.iter().any(|a| a.contains("=circular:")));
-            assert_eq!(circular, s.id == AUTO, "круговой режим — только у auto: {}", s.id);
+            // круговой режим — у auto общей и YouTube-стратегии; QUIC по умолчанию — один обычный профиль
+            assert_eq!(circular, s.id == AUTO && s.kind != Kind::Quic, "круговой режим — только у auto: {}", s.id);
             if s.id != AUTO {
                 assert!(!s.profiles.iter().flat_map(|p| &p.args).any(|a| a.contains(":strategy=") || a.ends_with(":final")), "{}", s.id);
             }
         }
+    }
+
+    #[test]
+    fn duplicates_are_marked_and_skipped_by_the_test() {
+        let c = catalog();
+        let args = |s: &Strategy| s.profiles.iter().map(|p| (p.proto.as_str(), p.ports.clone(), p.hostlist.clone(), p.args.clone())).collect::<Vec<_>>();
+        for s in &c.strategies {
+            match &s.same_as {
+                Some(o) => {
+                    let orig = c.find(s.kind, o).unwrap_or_else(|| panic!("{}: нет стратегии {o}", s.id));
+                    assert!(orig.same_as.is_none() && args(orig) == args(s), "{} не совпадает с {o}", s.id);
+                    assert!(!candidates(s.kind).contains(&s.id.as_str()), "{} проверяется подбором", s.id);
+                }
+                // без пометки одинаковых стратегий нет: подбор не должен тратить время на повторы
+                None if s.id != AUTO => {
+                    let twin = c.strategies.iter().find(|x| x.id != s.id && x.kind == s.kind && x.same_as.is_none() && args(x) == args(s));
+                    assert!(twin.is_none(), "{} совпадает с {}: пометьте same_as", s.id, twin.map(|x| x.id.as_str()).unwrap_or_default());
+                }
+                None => {}
+            }
+        }
+    }
+
+    #[test]
+    fn quic_choice_replaces_the_profile_and_loads_its_lua() {
+        let z = |quic: &str| ZapretConfig { quic: quic.into(), ..Default::default() };
+        // по умолчанию — прежний профиль (fake_default_quic), без дополнительных сценариев
+        let a = nfqws2_args(&z("auto"), 200);
+        assert!(a.iter().any(|x| x == "--lua-desync=fake:blob=fake_default_quic:repeats=2"), "{a:#?}");
+        assert!(!a.iter().any(|x| x.contains("quic-upgrade")), "{a:#?}");
+        // q5 вызывает quic_upgrade: сценарий подключён один раз, блоб объявлен; прежнего профиля QUIC нет
+        let a = nfqws2_args(&z("q5"), 200);
+        assert_eq!(a.iter().filter(|x| *x == "--lua-init=@quic-upgrade.lua.gz").count(), 1, "{a:#?}");
+        assert!(a.iter().any(|x| x == "--lua-desync=quic_upgrade") && a.iter().any(|x| x.starts_with("--blob=blob_quic_initial_www_google_com:@")), "{a:#?}");
+        assert!(!a.iter().any(|x| x.contains("fake_default_quic")), "{a:#?}");
+        // очередь от выбора не меняется: UDP 443 и порты Discord
+        assert_eq!(queue(&z("q5")), queue(&ZapretConfig::default()));
     }
 
     #[test]
@@ -249,7 +320,7 @@ mod tests {
         let last = &a[a.iter().rposition(|x| x == "--new").unwrap()..];
         assert!(last.contains(&"--hostlist-exclude=zapret-hosts-youtube.txt".to_string()) && !last.iter().any(|x| x.starts_with("--hostlist=")), "{last:#?}");
 
-        let v3 = nfqws2_args(&ZapretConfig { strategy: "v3".into(), youtube: "yv4".into() }, 201);
+        let v3 = nfqws2_args(&ZapretConfig { strategy: "v3".into(), youtube: "yv4".into(), ..Default::default() }, 201);
         assert_eq!(v3[0], "--qnum=201");
         let last = &v3[v3.iter().rposition(|x| x == "--new").unwrap()..];
         assert!(last.iter().any(|x| x == "--lua-desync=hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4"), "{last:#?}");
@@ -267,8 +338,9 @@ mod tests {
         let p = selected(&ZapretConfig::default());
         assert_eq!(p.len(), 6);
         assert_eq!(p[0].hostlist.as_deref(), Some("discord"));
-        assert!(std::ptr::eq(p[4], &catalog().find(Kind::Youtube, AUTO).unwrap().profiles[0]));
-        assert!(std::ptr::eq(p[5], &catalog().find(Kind::General, AUTO).unwrap().profiles[0]));
+        assert!(std::ptr::eq(p[3], &catalog().find(Kind::Youtube, AUTO).unwrap().profiles[0]));
+        assert!(std::ptr::eq(p[4], &catalog().find(Kind::General, AUTO).unwrap().profiles[0]));
+        assert!(std::ptr::eq(p[5], &catalog().find(Kind::Quic, AUTO).unwrap().profiles[0]));
         assert_eq!(
             queue(&ZapretConfig::default()),
             [(Proto::Tcp, "443,2053,2083,2087,2096,8443".to_string()), (Proto::Udp, "443,19294-19344,50000-50100".to_string())]
@@ -299,7 +371,7 @@ mod tests {
         let ids = |k: Kind| c.strategies.iter().filter(|s| s.kind == k).map(|s| s.id.clone()).chain([AUTO.to_string()]).collect::<Vec<_>>();
         for strategy in ids(Kind::General) {
             for youtube in ids(Kind::Youtube) {
-                let z = ZapretConfig { strategy: strategy.clone(), youtube: youtube.clone() };
+                let z = ZapretConfig { strategy: strategy.clone(), youtube: youtube.clone(), ..Default::default() };
                 for (proto, ports) in queue(&z) {
                     let n: usize = ports.split(',').map(|x| if x.contains('-') { 2 } else { 1 }).sum();
                     assert!(n <= 15, "{strategy}/{youtube} {}: {n} позиций: {ports}", proto.as_str());
@@ -319,6 +391,9 @@ mod tests {
         assert!(codes(serde_json::json!({ "strategy": "v10", "youtube": "yv22" })).is_empty());
         assert_eq!(codes(serde_json::json!({ "strategy": "nope" })), ["zapret.strategy:unknown_strategy"]);
         assert_eq!(codes(serde_json::json!({ "strategy": "yv1", "youtube": "v1" })), ["zapret.strategy:wrong_kind", "zapret.youtube:wrong_kind"]);
+        assert!(codes(serde_json::json!({ "quic": "q13" })).is_empty());
+        assert_eq!(codes(serde_json::json!({ "quic": "yv1" })), ["zapret.quic:wrong_kind"]);
+        assert_eq!(codes(serde_json::json!({ "quic": "q99" })), ["zapret.quic:unknown_strategy"]);
         // поля 0.2.0 при новой стратегии не принимаются
         assert!(serde_json::from_value::<Config>(serde_json::json!({ "version": 1, "default_action": { "type": "direct" }, "zapret": { "strategy": "auto", "pos": 2 } })).is_err());
         assert!(serde_json::from_value::<Config>(serde_json::json!({ "version": 1, "default_action": { "type": "direct" }, "zapret": { "tcp_ports": [443] } })).is_err());

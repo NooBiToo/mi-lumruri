@@ -12,11 +12,11 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.16.4'
+const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.17.0'
 const OUT = args.includes('--out') ? args[args.indexOf('--out') + 1] : join(ROOT, 'out', 'package')
 const PKG = join(OUT, 'mi-lumruri')
 const DL = join(ROOT, '.tools', 'lab', 'dl')
@@ -70,7 +70,7 @@ if (!AWG_BIN) {
 }
 // модуль tgws (mi-tt-tgws): версия программы — меняется вместе с её кодом
 const TGWS_VER = '1.0.0'
-const ZAP = join(ROOT, '.tools', 'lab', 'zapret2', 'zapret2-v1.0.7')
+const ZAP = join(ROOT, '.tools', 'lab', 'zapret2', 'zapret2-v1.0.8')
 if (!existsSync(join(ZAP, 'binaries', 'linux-arm64', 'nfqws2'))) throw new Error('нет zapret2: tools/lab/fetch-zapret.sh')
 
 // --- раскладка ---
@@ -100,6 +100,14 @@ for (const f of [...Object.values(CAT.blobs), ...Object.values(CAT.hostlists)]) 
   const src = [join(ZAP, 'files', 'fake', f), join(ROOT, 'package', 'zapret', f)].find(existsSync)
   if (!src) throw new Error(`нет файла Zapret «${f}» из каталога стратегий: ни в .tools/lab/zapret2/.../files/fake, ни в package/zapret`)
   plain(src, `payload/engines/${f}`)
+}
+// Дополнительные Lua каталога (extras: сценарий подключается, только если стратегия его использует): исходник —
+// package/zapret/<имя без .gz>, в пакет идёт сжатым
+for (const e of CAT.extras ?? []) {
+  if (!e.lua) continue
+  const gz = join(tmp, e.lua)
+  writeFileSync(gz, gzipSync(readFileSync(join(ROOT, 'package', 'zapret', e.lua.replace(/\.gz$/, ''))), { level: 9 }))
+  plain(gz, `payload/engines/${e.lua}`)
 }
 const WWW = join(ROOT, 'panel', 'dist')
 for (const f of readdirSync(WWW)) {

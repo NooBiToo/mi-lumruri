@@ -1,11 +1,18 @@
 {
   "blobs": {
     "blob_quic_initial_www_google_com": "quic_initial_www_google_com.bin",
+    "blob_quic_initial_www_google_com_2": "quic_initial_www_google_com_2.bin",
+    "blob_quic_initial_www_google_com_3": "quic_initial_www_google_com_3.bin",
+    "blob_quic_initial_rutube_ru": "quic_initial_rutube_ru.bin",
     "blob_stun": "stun.bin",
     "blob_tls_clienthello_gosuslugi_ru": "tls_clienthello_gosuslugi_ru.bin",
     "blob_tls_clienthello_vk_com": "tls_clienthello_vk_com.bin",
     "blob_tls_clienthello_www_4pda_to": "tls_clienthello_www_4pda_to.bin",
-    "blob_tls_clienthello_www_google_com": "tls_clienthello_www_google_com.bin"
+    "blob_tls_clienthello_www_google_com": "tls_clienthello_www_google_com.bin",
+    "blob_tls_clienthello_www_google_com_2": "tls_clienthello_www_google_com_2.bin",
+    "blob_tls_clienthello_www_google_com_3": "tls_clienthello_www_google_com_3.bin",
+    "blob_tls_clienthello_sochi_park": "tls_clienthello_sochi_park.bin",
+    "blob_tls_clienthello_www_sferum_ru": "tls_clienthello_www_sferum_ru.bin"
   },
   "hostlists": {"youtube": "zapret-hosts-youtube.txt", "discord": "zapret-hosts-discord.txt"},
   "always": [
@@ -41,17 +48,10 @@
       "args": [
         "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=6"
       ]
-    },
-    {
-      "proto": "udp",
-      "ports": "443",
-      "l7": ["quic"],
-      "hostlist": "youtube",
-      "args": [
-        "--payload=quic_initial",
-        "--lua-desync=fake:blob=fake_default_quic:repeats=2"
-      ]
     }
+  ],
+  "extras": [
+    { "when": "quic_upgrade", "lua": "quic-upgrade.lua.gz" }
   ],
   "strategies": [
     {
@@ -504,6 +504,7 @@
     },
     {
       "id": "yv9",
+      "same_as": "yv1",
       "name": "YouTube 9",
       "kind": "youtube",
       "profiles": [
@@ -582,6 +583,7 @@
     },
     {
       "id": "yv13",
+      "same_as": "yv6",
       "name": "YouTube 13",
       "kind": "youtube",
       "profiles": [
@@ -700,6 +702,7 @@
     },
     {
       "id": "yv19",
+      "same_as": "yv3",
       "name": "YouTube 19",
       "kind": "youtube",
       "profiles": [
@@ -772,6 +775,646 @@
             "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=-10000:tcp_ack=-66000:badsum",
             "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=ggpht.com",
             "--lua-desync=multisplit:pos=2,sld:seqovl=2108:seqovl_pattern=blob_tls_clienthello_www_google_com"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv23",
+      "name": "YouTube 23",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=6",
+            "--lua-desync=fakedsplit:pos=1,sld+1,midsld+1:tcp_ts=-600000:seqovl=620:nofake4:ip_id=zero:repeats=5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv24",
+      "name": "YouTube 24",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:tcp_ts=-600000:ip_id=zero:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv25",
+      "name": "YouTube 25",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6",
+            "--lua-desync=multisplit:pos=sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=blob_tls_clienthello_www_google_com_3:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv26",
+      "name": "YouTube 26",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=hostfakesplit:host=www.google.com:midhost=midsld-1:tcp_ts=-600000:ip_id=zero:repeats=4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv27",
+      "name": "YouTube 27",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=11",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+            "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv28",
+      "name": "YouTube 28",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=multisplit:pos=2:seqovl=652:seqovl_pattern=blob_tls_clienthello_www_google_com:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv29",
+      "name": "YouTube 29",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero",
+            "--lua-desync=hostfakesplit:host=www.google.com:tcp_ts=-600000:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv30",
+      "name": "YouTube 30",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=11",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com_3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6",
+            "--lua-desync=multisplit:pos=1,sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=blob_tls_clienthello_www_google_com_3:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv31",
+      "name": "YouTube 31",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=blob_tls_clienthello_www_google_com_3:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv32",
+      "name": "YouTube 32",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv33",
+      "name": "YouTube 33",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=5",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=8",
+            "--lua-desync=fakedsplit:pos=1,sld+2,midsld-1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv34",
+      "name": "YouTube 34",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=10000000:tcp_ack=-66000:ip_id=zero:repeats=8",
+            "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv35",
+      "name": "YouTube 35",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_ts=-600000:ip_id=zero:repeats=11",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=7",
+            "--lua-desync=multisplit:pos=1,midsld-1,endhost-1:seqovl=717:seqovl_pattern=blob_tls_clienthello_www_google_com_2:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv36",
+      "name": "YouTube 36",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5",
+            "--lua-desync=multisplit:pos=sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=blob_tls_clienthello_www_google_com_3:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv37",
+      "name": "YouTube 37",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=11",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=11",
+            "--lua-desync=multidisorder:pos=1,midsld:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv38",
+      "name": "YouTube 38",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv39",
+      "name": "YouTube 39",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_ts=-600000:ip_id=zero:repeats=11",
+            "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv40",
+      "name": "YouTube 40",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_ts=-600000:ip_id=zero:repeats=11",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_sferum_ru:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=4",
+            "--lua-desync=multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=717:seqovl_pattern=blob_tls_clienthello_www_google_com_2:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv41",
+      "name": "YouTube 41",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": ["tls"],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_ts=-600000:ip_id=zero:repeats=11",
+            "--lua-desync=fake:blob=blob_tls_clienthello_sochi_park:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=4",
+            "--lua-desync=multisplit:pos=1,sld+2,midsld+2,endhost-3:seqovl=717:seqovl_pattern=blob_tls_clienthello_www_google_com_2:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "auto",
+      "name": "По умолчанию",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=fake_default_quic:repeats=2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q1",
+      "name": "QUIC 1",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=4",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1",
+            "--lua-desync=send:repeats=1:dir=out"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "name": "QUIC 2",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q3",
+      "name": "QUIC 3",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=4",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1",
+            "--lua-desync=udplen:increment=32:min=1200:max=1300"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q4",
+      "name": "QUIC 4",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=11"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q5",
+      "name": "QUIC 5",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=5",
+            "--lua-desync=quic_upgrade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q6",
+      "name": "QUIC 6",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=6",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1",
+            "--lua-desync=udplen:increment=32:min=1200:max=1300"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q7",
+      "name": "QUIC 7",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=2",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1",
+            "--lua-desync=udplen:increment=32:min=1200:max=1300"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q8",
+      "name": "QUIC 8",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=5",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1",
+            "--lua-desync=udplen:increment=32:min=1200:max=1300"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q9",
+      "name": "QUIC 9",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=6",
+            "--lua-desync=quic_upgrade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q10",
+      "name": "QUIC 10",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=4:ip_id=zero",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1:ip_id=zero",
+            "--lua-desync=send:repeats=1:dir=out:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q11",
+      "name": "QUIC 11",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=3:ip_id=zero",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=2:ip_id=zero",
+            "--lua-desync=send:repeats=1:dir=out:ip_id=zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q12",
+      "name": "QUIC 12",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_rutube_ru:repeats=5",
+            "--lua-desync=quic_upgrade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q13",
+      "name": "QUIC 13",
+      "kind": "quic",
+      "profiles": [
+        {
+          "proto": "udp",
+          "ports": "443",
+          "l7": ["quic"],
+          "hostlist": "youtube",
+          "args": [
+            "--payload=quic_initial",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=2",
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1",
+            "--lua-desync=udplen:increment=32:pattern=0x00000000:min=1200:max=1300"
           ]
         }
       ]

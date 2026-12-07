@@ -156,7 +156,7 @@ check("iptables -S цепочек Q, Z и P совпадает с планом �
       and any(l.startswith("-A FORWARD") and "-j MITT_Z" in l for l in mw.splitlines()) and any(l.startswith("-A OUTPUT") and "-j MITT_P" in l for l in mw.splitlines()),
       {k: (v, live.get(k)) for k, v in qpz.items() if live.get(k) != v} or "совпадает")
 dr = text("nfqws2-dry-run.out")
-check("nfqws2 x86_64 (zapret2 v1.0.7) принимает отрендеренные аргументы каталога: --dry-run — код 0, «command line parameters verified», списки хостов из каталога программы",
+check("nfqws2 x86_64 (zapret2 v1.0.8) принимает отрендеренные аргументы каталога: --dry-run — код 0, «command line parameters verified», списки хостов из каталога программы",
       "exit=0" in dr and "command line parameters verified" in dr and "Loaded" in dr and "--lua-init=@zapret-auto.lua.gz" in text("nfqws2.args"), dr.strip()[-200:])
 ml = text("mitt.log")
 check("служба запустила nfqws2 с аргументами рендера: работает после WAN, после заявки панели и после подбора; перезапусков не было",

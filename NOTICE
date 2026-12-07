@@ -15,7 +15,7 @@ https://github.com/TrustTunnel/TrustTunnelClient, лицензия Apache Licens
   собран без изменений (Go, CGO_ENABLED=0, linux/arm64). Copyright (C) The WireGuard Authors, Amnezia; лицензия MIT.
   Исходный код: https://github.com/amnezia-vpn/amneziawg-go/tree/08fe3d33bbb116be09a6183d02609311b8b0c9e8
 
-nfqws2, Lua-библиотеки и блобы из zapret2 v1.0.7 (bol-van, лицензия MIT, без изменений): https://github.com/bol-van/zapret2
+nfqws2, Lua-библиотеки и блобы из zapret2 v1.0.8 (bol-van, лицензия MIT, без изменений): https://github.com/bol-van/zapret2
 
 Стратегии Zapret в controller/data/zapret-strategies.json взяты из проекта
 Zapret Manager (files/Zapret2/zapret2, коммит 18c008bc98329727d3b3676c24907e2b17463c6c)
@@ -33,6 +33,19 @@ zapret-openwrt (zapret2/files/fake/4pda.bin, коммит 1b04a87558ec7965bfed0e
   zapret-openwrt
   Copyright (c) 2016-2024 bol-van
   https://github.com/remittor/zapret-openwrt
+  Licensed under the MIT License
+
+Стратегии YouTube yv23–yv41 и способы QUIC q1–q13 в controller/data/zapret-strategies.json, блобы package/zapret/
+tls_clienthello_www_google_com_2.bin, tls_clienthello_www_google_com_3.bin, tls_clienthello_sochi_park.bin,
+tls_clienthello_www_sferum_ru.bin, quic_initial_www_google_com_2.bin, quic_initial_www_google_com_3.bin и
+quic_initial_rutube_ru.bin и сценарий package/zapret/quic-upgrade.lua (без изменений) взяты из проекта
+zapret-discord-youtube (релиз 2.0.0, коммит 7c8937de28e0cf6534e565f2ee3820450018e7f0, general*.bat, bin/ и lua/); строка
+youtube.googleapis.com в списке хостов — из lists/list-google.txt того же проекта.
+
+  zapret-discord-youtube
+  Copyright (c) 2016-2026 bol-van
+  Copyright (c) 2024-2026 Flowseal
+  https://github.com/Flowseal/zapret-discord-youtube
   Licensed under the MIT License
 
 Список хостов package/zapret/zapret-hosts-discord.txt взят из Zapret Manager (Apache-2.0, см. выше),

@@ -5,10 +5,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
-import { api, type ZapretCheck, type ZapretTestState } from '../api'
+import { api, type ZapretCheck, type ZapretConfig, type ZapretTestState } from '../api'
 import { config, loadConfig, save, saveZapret, service, simple } from '../store'
 import { usesZapret, when, zapretIdle, zapretProgress, zapretResult } from '../status'
-import { AUTO, generalStrategies, youtubeStrategies, pickedByTest } from '../zapret'
+import { AUTO, generalStrategies, youtubeStrategies, quicStrategies, pickedByTest } from '../zapret'
 import { saveNow, saveStatus } from '../autosave'
 import { t } from '../i18n'
 import Segmented from '../components/Segmented.vue'
@@ -66,28 +66,31 @@ const result = computed(() => (test.value && (test.value.state === 'done' || tes
 // ---- ручной выбор способа: сохраняется сразу ----
 const general = ref(config.value?.zapret?.strategy ?? AUTO)
 const youtube = ref(config.value?.zapret?.youtube ?? AUTO)
-watch(() => config.value?.zapret, (z) => { general.value = z?.strategy ?? AUTO; youtube.value = z?.youtube ?? AUTO })
+const quic = ref(config.value?.zapret?.quic ?? AUTO)
+watch(() => config.value?.zapret, (z) => { general.value = z?.strategy ?? AUTO; youtube.value = z?.youtube ?? AUTO; quic.value = z?.quic ?? AUTO })
 const GENERAL_STRATEGIES = computed(generalStrategies)
 const YOUTUBE_STRATEGIES = computed(youtubeStrategies)
+const QUIC_STRATEGIES = computed(quicStrategies)
 const picked = computed(() => pickedByTest(config.value?.zapret, test.value))
 const pickedWhen = computed(() => when(test.value?.finished ?? test.value?.started))
 const savingZapret = ref(false)
 async function chooseStrategy() {
-  const z = { strategy: general.value, youtube: youtube.value }
+  const z: ZapretConfig = { strategy: general.value, youtube: youtube.value, ...(quic.value !== AUTO ? { quic: quic.value } : {}) }
   const cur = config.value?.zapret
-  if ((cur?.strategy ?? AUTO) === z.strategy && (cur?.youtube ?? AUTO) === z.youtube) return
+  if ((cur?.strategy ?? AUTO) === z.strategy && (cur?.youtube ?? AUTO) === z.youtube && (cur?.quic ?? AUTO) === (z.quic ?? AUTO)) return
   savingZapret.value = true
   const ok = await saveNow(() => saveZapret(z))
   savingZapret.value = false
-  if (!ok) { general.value = config.value?.zapret?.strategy ?? AUTO; youtube.value = config.value?.zapret?.youtube ?? AUTO }
+  if (!ok) { general.value = config.value?.zapret?.strategy ?? AUTO; youtube.value = config.value?.zapret?.youtube ?? AUTO; quic.value = config.value?.zapret?.quic ?? AUTO }
 }
 const strategyLocked = computed(() => running.value || savingZapret.value || saveStatus.tone === 'saving')
 function resetAuto() {
   general.value = AUTO
   youtube.value = AUTO
+  quic.value = AUTO
   void chooseStrategy()
 }
-const isAuto = computed(() => general.value === AUTO && youtube.value === AUTO)
+const isAuto = computed(() => general.value === AUTO && youtube.value === AUTO && quic.value === AUTO)
 
 // ---- автопроверка по расписанию ----
 const CHECKS = computed(() => [{ value: 'off' as const, label: t('Выключена') }, { value: 'daily' as const, label: t('Раз в сутки') }, { value: 'weekly' as const, label: t('Раз в неделю') }])
@@ -143,6 +146,16 @@ onBeforeUnmount(() => { unmounted = true; clearInterval(poll); poll = undefined 
             </template>
           </Select>
           <span class="field__hint">{{ picked.youtube ? t('Подобран автоматически {when}. ', { when: pickedWhen }) : '' }}{{ YOUTUBE_STRATEGIES.find((s) => s.id === youtube)?.desc }}</span>
+        </div>
+        <div class="field">
+          <label for="zapret-quic" class="field__label">{{ t('Для YouTube по QUIC') }}</label>
+          <Select v-model="quic" input-id="zapret-quic" :options="QUIC_STRATEGIES" option-label="label" option-value="id"
+            :disabled="strategyLocked" scroll-height="22rem" class="pick__select" @change="chooseStrategy">
+            <template #option="{ option }">
+              <span class="opt"><span class="opt__label">{{ option.label }}</span><span class="opt__desc">{{ option.desc }}</span></span>
+            </template>
+          </Select>
+          <span class="field__hint">{{ QUIC_STRATEGIES.find((s) => s.id === quic)?.desc }} {{ t('QUIC — запасной путь YouTube по UDP. Если видео грузится плохо, а способ для YouTube не помогает, попробуйте другой способ QUIC. Подбор их не проверяет.') }}</span>
         </div>
       </div>
     </div>
