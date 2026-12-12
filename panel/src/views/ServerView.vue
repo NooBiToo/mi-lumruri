@@ -12,7 +12,7 @@ import { api, manage, type Config, type Endpoint, type ModuleInfo, type Profile,
 import { isAwgConf, isProxyLink, parseAwgConf, parseProxyLink, PROTOCOL_LABEL } from '../proxyLink'
 import { emptyProfileForm, formToProfile, formToSecret, profileToForm, type ProfileForm } from '../manage'
 import { parseServer, TLS_PROFILES } from '../serverConfig'
-import { build, config, freeTunnel, hasPassword, hasSubscription, knownDevicesNow, loadConfig, loadSecrets, notify, profile, profiles, save, selectedServer, simple, tunnel, withProfile } from '../store'
+import { build, config, freeTunnel, hasPassword, hasSubscription, knownDevicesNow, loadConfig, loadSecrets, notify, profile, profiles, save, selectedServer, serverBroken, simple, tunnel, withProfile } from '../store'
 import { when } from '../status'
 import { hasServer } from '../simple'
 import { t } from '../i18n'
@@ -354,6 +354,7 @@ const nothingSelected = computed(() => !!simple.value && simple.value.mode === '
           :class="['server-chip', { 'server-chip--on': !adding && profile?.id === p.id }]" @click="pick(p.id)">
           <span class="server-chip__name">{{ p.name }}</span>
           <span v-if="i === 0 && many" class="server-chip__tag">{{ t('по умолчанию') }}</span>
+          <span v-if="serverBroken(p.id)" class="server-chip__tag server-chip__tag--bad">{{ t('модуль недоступен') }}</span>
         </button>
         <span v-if="adding" class="server-chip server-chip--on server-chip--new">{{ t('Новый сервер') }}</span>
       </div>
@@ -575,6 +576,7 @@ const nothingSelected = computed(() => !!simple.value && simple.value.mode === '
 .server-chip--on { border-color: var(--p-primary-color); background: color-mix(in srgb, var(--p-primary-color) 12%, transparent); font-weight: 600; }
 .server-chip--new { cursor: default; font-style: italic; }
 .server-chip__tag { font-size: 0.75rem; opacity: 0.7; font-weight: 400; }
+.server-chip__tag--bad { opacity: 1; color: var(--warn, #e8a33d); }
 .servers__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .proxy-sum { margin: 0; }
 </style>

@@ -2,8 +2,8 @@
 // Сохраняет любой экран одной функцией `save` (замена настроек целиком, POST /config).
 
 import { computed, ref } from 'vue'
-import { api, manage, type ApiResult, type Config, type Profile, type Issue, type Lan, type Lease, type ListsResponse, type ManageResponse, type ReplaceResponse, type SaveResponse, type ZapretConfig, type UpdateState } from './api'
-import { knownDevices, readSimple, tunnelState } from './status'
+import { api, manage, type ApiResult, type Config, type Profile, type Issue, type Lan, type Lease, type ListsResponse, type ManageResponse, type ModuleInfo, type ReplaceResponse, type SaveResponse, type ZapretConfig, type UpdateState } from './api'
+import { knownDevices, moduleProblems, readSimple, tunnelState } from './status'
 import { HOME, hasServer, sortedProfiles, toConfig, type KnownDevice, type Simple } from './simple'
 import { t } from './i18n'
 
@@ -62,7 +62,14 @@ export function freeTunnel(c: Config): number {
   for (let n = 0; n <= 15; n++) if (!used.has(n)) return n
   return -1
 }
-export const tunnel = computed(() => tunnelState(service.value, config.value, simple.value))
+/** Модули sing-box и AmneziaWG из каталога пакета (GET /modules): нужны, чтобы увидеть недоступный модуль у сервера. */
+export const modules = ref<ModuleInfo[]>([])
+export const problemModules = computed(() => moduleProblems(modules.value, config.value?.profiles ?? []))
+/** Сервер, чей модуль недоступен (накопитель не подключён, модуль повреждён или не установлен). */
+export const serverBroken = (id: string): boolean => problemModules.value.some((m) => m.servers.some((s) => s.id === id))
+/** Название сервера для выбора из списка: у недоступного — пометка. */
+export const serverLabel = (p: { id: string; name: string }): string => (serverBroken(p.id) ? `${p.name} — ${t('модуль недоступен')}` : p.name)
+export const tunnel = computed(() => tunnelState(service.value, config.value, simple.value, problemModules.value))
 
 /** Сообщение пользователю (тост); App подставляет свою реализацию. */
 export const notify = { show: (_kind: 'success' | 'error' | 'info', _text: string, _detail?: string) => {} }
@@ -76,6 +83,7 @@ export function reset() {
   lan.value = null
   leases.value = []
   service.value = null
+  modules.value = []
   secretsKnown.value = { profiles: {}, subscriptions: {}, backups: {} }
   selectedServer.value = null
 }
@@ -106,6 +114,16 @@ export async function loadConfig(): Promise<boolean> {
 
 export async function loadStatus() {
   service.value = (await manage.status()).body
+  await loadModules()
+}
+
+/** Модули нужны только при серверах модулей (VLESS, Hysteria2, Trojan, Shadowsocks, AmneziaWG): иначе лишнего запроса нет. */
+async function loadModules() {
+  if (!config.value?.profiles.some((p) => p.kind !== 'trusttunnel')) { if (modules.value.length) modules.value = []; return }
+  try {
+    const r = await manage.modules()
+    if (r.status === 200) modules.value = r.body.modules
+  } catch { /* панель недоступна — прежние сведения */ }
 }
 
 export async function loadLists() {

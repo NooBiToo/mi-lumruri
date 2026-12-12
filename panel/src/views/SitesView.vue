@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import InputText from 'primevue/inputtext'
 import { Search, Server, Unplug } from 'lucide-vue-next'
 import { manage } from '../api'
-import { build, buildBlocker, catalog, knownDevicesNow, profiles, save, scrollTarget, serverReady, simple, simpleState } from '../store'
+import { build, buildBlocker, catalog, knownDevicesNow, profiles, save, scrollTarget, serverLabel, serverReady, simple, simpleState } from '../store'
 import { usesZapret } from '../status'
 import { normalizeDomain, serviceRoute, setServiceRoute, WS_SERVICES, type ServiceRoute, type Simple } from '../simple'
 import { useAutosave, type Blocker } from '../autosave'
@@ -261,7 +261,7 @@ onMounted(async () => {
                     <span class="tile__vialabel"><Unplug :size="14" aria-hidden="true" />{{ t('Если WS не работает') }}</span>
                     <select class="tile__server tile__viasel" :value="tgwsVia" :aria-label="t('Запасной путь Telegram, если WebSocket не работает')"
                       @change="setTgwsVia(($event.target as HTMLSelectElement).value)">
-                      <option v-for="p in profiles" :key="p.id" :value="p.id">{{ t('через VPN «{name}»', { name: p.name }) }}</option>
+                      <option v-for="p in profiles" :key="p.id" :value="p.id">{{ t('через VPN «{name}»', { name: serverLabel(p) }) }}</option>
                       <option value="">{{ t('напрямую') }}</option>
                     </select>
                   </label>
@@ -274,7 +274,7 @@ onMounted(async () => {
                   <span class="tile__vialabel"><Server :size="14" aria-hidden="true" />{{ t('Сервер VPN') }}</span>
                   <select class="tile__server tile__viasel" :value="serverOf(s.id)"
                     :aria-label="t('Сервер для «{name}»', { name: t(s.name) })" @change="setServer(s.id, ($event.target as HTMLSelectElement).value)">
-                    <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+                    <option v-for="p in profiles" :key="p.id" :value="p.id">{{ serverLabel(p) }}</option>
                   </select>
                 </label>
               </div>
@@ -289,7 +289,7 @@ onMounted(async () => {
       <ListsCard />
 
       <DomainList v-if="draft.mode === 'selected'" id="custom" v-model="draft.custom" :title="t('Свои сайты через VPN')" placeholder="example.com"
-        :servers="many ? profiles : undefined" :server-of="domainServerOf" @server="setDomainServer"
+        :servers="many ? profiles.map((p) => ({ id: p.id, name: serverLabel(p) })) : undefined" :server-of="domainServerOf" @server="setDomainServer"
         :sub="t('Сайты, которых нет среди сервисов. Поддомены тоже пойдут через VPN.')" :empty="t('Пока пусто. Добавьте адрес сайта, например example.com.')" />
       <DomainList id="zapret-sites" v-model="draft.zapret" :title="t('Сайты с обходом блокировок')" placeholder="example.com"
         :sub="t('Открываются напрямую, без VPN, с обходом блокировок (Zapret). Работают и при выключенном VPN.')"

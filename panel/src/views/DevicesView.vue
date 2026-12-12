@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import { ChevronDown, HardDrive, Laptop, Lightbulb, MonitorSmartphone, Pencil, Printer, Radar, Search, Smartphone, Speaker, Tablet, Tv, Watch } from 'lucide-vue-next'
-import { build, buildBlocker, config, knownDevicesNow, leases, loadConfig, loadLeases, notify, profiles, revision, save, serverReady, simple, simpleState } from '../store'
+import { build, buildBlocker, config, knownDevicesNow, leases, loadConfig, loadLeases, notify, profiles, revision, save, serverLabel, serverReady, simple, simpleState } from '../store'
 import { manage, type StatsResponse } from '../api'
 import { deviceLabel, deviceRows, plural, shortVendor, type DeviceRow } from '../status'
 import type { Simple } from '../simple'
@@ -246,7 +246,7 @@ onMounted(() => { void loadLeases(); void manage.stats().then((r) => { if (r.sta
             </button>
             <select v-if="sitesMode && many && draft.all.includes(d.mac)" class="tile__server dev__server" :value="serverOf(d.mac)"
               :aria-label="t('Сервер для «{name}»', { name: d.name || d.mac })" @change="setServer(d.mac, ($event.target as HTMLSelectElement).value)">
-              <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+              <option v-for="p in profiles" :key="p.id" :value="p.id">{{ serverLabel(p) }}</option>
             </select>
           </li>
           <li v-if="!shown.length" class="muted pad">{{ t('Ничего не нашлось.') }}</li>

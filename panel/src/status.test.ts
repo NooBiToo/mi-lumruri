@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Config, Lease, ListCatalog, ManageResponse } from './api'
 import { defaultSimple, toConfig } from './simple'
-import { applyFailure, deviceLabel, deviceRows, isRandomMac, shortVendor, failureText, zapretIdle, knownDevices, lines, plural, readSimple, sitesSummary, strategyLabel, testedAt, tunnelState, when, zapretProgress, zapretResult } from './status'
+import { applyFailure, deviceLabel, deviceRows, isRandomMac, shortVendor, failureText, zapretIdle, knownDevices, lines, moduleProblems, plural, readSimple, sitesSummary, strategyLabel, testedAt, tunnelState, when, zapretProgress, zapretResult } from './status'
 
 const fresh: Config = { version: 1, profiles: [], networks: [], devices: [], groups: [], rules: [], default_action: { type: 'direct' } }
 const profile = { id: 'tt', name: 'Мой сервер', kind: 'trusttunnel' as const, on_failure: 'block' as const,
@@ -180,6 +180,32 @@ describe('status', () => {
     expect(zapretIdle({ ...z, mode: 'all', zapretDomains: ['rutracker.org'] })).toBeNull()
     // …но не без устройств
     expect(zapretIdle({ ...z, enabled: false, zapretServices: ['youtube'], devices: [] })).toMatch(/VPN выключен/)
+  })
+
+  it('недоступный модуль сервера: пометка в шапке и у выбора сервера', () => {
+    const vless = { ...fresh, profiles: [{ id: 'p1', name: 'VPND', kind: 'vless' as const, on_failure: 'block' as const, tunnel: 0, proxy: { server: '1.2.3.4', port: 443 } }] }
+    const on = { ...defaultSimple(), services: ['youtube'] }
+    const mod = (state: 'ok' | 'missing' | 'bad' | 'unknown' | null) => ({ name: 'sing-box', title: 'sing-box', version: '1', protocols: [], kinds: ['vless' as const, 'hysteria2' as const], download_bytes: 0, need_bytes: 0, ram_bytes: 0,
+      installed: state ? { version: '1', path: '/mnt/usb/x', installed: 0, state, update: false } : null, used_by: ['VPND'] })
+    expect(moduleProblems([mod('ok')], vless.profiles)).toEqual([])
+    expect(moduleProblems([mod('unknown')], vless.profiles)).toEqual([])
+    expect(moduleProblems([mod('missing')], [profile])).toEqual([])
+    const missing = moduleProblems([mod('missing')], vless.profiles)
+    expect(missing).toEqual([{ name: 'sing-box', title: 'sing-box', state: 'missing', servers: [{ id: 'p1', name: 'VPND' }] }])
+    expect(moduleProblems([mod(null)], vless.profiles)[0]?.state).toBe('absent')
+    // программа ещё работает из памяти роутера — предупреждение, не отказ
+    const alive = tunnelState(st({ engines: { service: true, singbox0: true }, connected: { singbox0: true } }), vless, on, missing)
+    expect(alive).toMatchObject({ tone: 'warn', title: 'Накопитель с модулем sing-box не подключён' })
+    expect(alive.detail).toMatch(/«VPND» работает только до перезагрузки/)
+    // не запущена — «не работает»
+    expect(tunnelState(st({ engines: { service: true } }), vless, on, missing)).toMatchObject({ tone: 'bad', title: 'Накопитель с модулем sing-box не подключён' })
+    expect(tunnelState(st({ engines: { service: true, singbox0: true } }), vless, on, moduleProblems([mod('bad')], vless.profiles)).title).toBe('Модуль sing-box повреждён')
+    // без проблем — как раньше
+    expect(tunnelState(st({ engines: { service: true, singbox0: true } }), vless, on, [])).toMatchObject({ tone: 'ok', title: 'VPN работает' })
+    // основной сервер в порядке, недоступен модуль другого — предупреждение
+    const two = { ...vless, profiles: [{ ...profile, tunnel: 0 }, { ...vless.profiles[0]!, tunnel: 1 }] }
+    const w = tunnelState(st({ engines: { service: true, trusttunnel: true } }), two, on, moduleProblems([mod('missing')], two.profiles))
+    expect(w.tone).toBe('warn')
   })
 
   it('Zapret: применён только способ для YouTube — цифры прохода YouTube', () => {

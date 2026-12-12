@@ -1,6 +1,6 @@
 // Логика экранов простой панели без DOM: состояние туннеля, ответы пользователя из настроек, устройства, тексты подбора Zapret.
 
-import type { Config, Lease, ListCatalog, ManageResponse, ZapretConfig, ZapretTestState } from './api'
+import type { Config, Lease, ListCatalog, ManageResponse, ModuleInfo, Profile, ZapretConfig, ZapretTestState } from './api'
 import { defaultSimple, engineName, fromConfig, hasServer, normalizeMac, sortedProfiles, type KnownDevice, type Simple } from './simple'
 import { AUTO, pickedByTest, strategyName } from './zapret'
 import { dateTag, plural, t } from './i18n'
@@ -44,11 +44,39 @@ export function readSimple(cfg: Config): ReturnType<typeof fromConfig> {
   return fromConfig(cfg)
 }
 
+/** Модуль, без которого не работают серверы: накопитель с ним не подключён (`missing`), файлы повреждены (`bad`) или модуль не установлен (`absent`). */
+export interface ModuleProblem { name: string; title: string; state: 'missing' | 'bad' | 'absent'; servers: { id: string; name: string }[] }
+
+/** Модули, нужные серверам из настроек, но недоступные сейчас. Состояние `unknown` (служба ещё не проверила) за проблему не считается. */
+export function moduleProblems(modules: ModuleInfo[], profiles: Pick<Profile, 'id' | 'name' | 'kind'>[]): ModuleProblem[] {
+  const out: ModuleProblem[] = []
+  for (const m of modules) {
+    const servers = profiles.filter((p) => m.kinds.includes(p.kind)).map((p) => ({ id: p.id, name: p.name }))
+    if (!servers.length) continue
+    const st = m.installed?.state
+    const state = !m.installed ? 'absent' : st === 'missing' || st === 'bad' ? st : null
+    if (state) out.push({ name: m.name, title: m.title, state, servers })
+  }
+  return out
+}
+
+/** Заголовок и пояснение о недоступном модуле; `running` — сервер ещё работает (программа модуля осталась в памяти роутера). */
+function moduleNotice(p: ModuleProblem, servers: string[], running: boolean): { title: string; detail: string } {
+  const names = servers.map((x) => `«${x}»`).join(', ')
+  if (p.state === 'missing') {
+    return running
+      ? { title: t('Накопитель с модулем {m} не подключён', { m: p.title }), detail: t('{s} работает только до перезагрузки роутера. Подключите флешку с модулем или поставьте модуль заново на экране «Модули».', { s: names }) }
+      : { title: t('Накопитель с модулем {m} не подключён', { m: p.title }), detail: t('{s} не работает. Подключите флешку с модулем или поставьте модуль заново на экране «Модули».', { s: names }) }
+  }
+  if (p.state === 'bad') return { title: t('Модуль {m} повреждён', { m: p.title }), detail: t('{s} может не работать. Переустановите модуль на экране «Модули».', { s: names }) }
+  return { title: t('Модуль {m} не установлен', { m: p.title }), detail: t('{s} не заработает. Установите модуль на экране «Модули».', { s: names }) }
+}
+
 export type Tone = 'ok' | 'warn' | 'bad' | 'idle'
 export interface TunnelState { tone: Tone; title: string; detail: string | null }
 
 /** Состояние для строки вверху и экрана «Состояние»: простыми словами, без названий служб. */
-export function tunnelState(s: ManageResponse | null, c: Config | null, simple: Simple | null): TunnelState {
+export function tunnelState(s: ManageResponse | null, c: Config | null, simple: Simple | null, modules: ModuleProblem[] = []): TunnelState {
   const profile = c ? sortedProfiles(c.profiles)[0] : undefined
   if (c && !hasServer(profile)) return { tone: 'idle', title: t('Сервер VPN не настроен'), detail: t('Откройте «Сервер» и вставьте ссылку от своего сервера.') }
   const svc = s?.ok ? ((s.service ?? null) as ServiceStatus | null) : null
@@ -75,6 +103,15 @@ export function tunnelState(s: ManageResponse | null, c: Config | null, simple: 
   const name = profile ? engineName(profile) : 'trusttunnel'
   // процесс жив, но клиент не подключён к серверу — это не «VPN работает»
   const tt = svc.engines?.[name] === true && svc.connected?.[name] === false ? false : svc.engines?.[name]
+  // сервер по умолчанию зависит от недоступного модуля: накопитель не подключён — работает, пока не перезагрузят роутер
+  const own = profile ? modules.find((x) => x.servers.some((v) => v.id === profile.id)) : undefined
+  if (own && profile) {
+    const n = moduleNotice(own, [profile.name], tt === true)
+    return { tone: tt === true ? 'warn' : 'bad', ...n }
+  }
+  // недоступен модуль других серверов: основной работает, но выбранные для сайтов и устройств — нет
+  const other = modules.find((x) => x.servers.length)
+  if (tt === true && other) return { tone: 'warn', ...moduleNotice(other, other.servers.map((v) => v.name), false) }
   if (tt === true) return { tone: 'ok', title: t('VPN работает'), detail: null }
   if (tt === false || svc.protection === 'guard') {
     return profile?.on_failure === 'direct'
