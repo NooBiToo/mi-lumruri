@@ -13,6 +13,8 @@
 //!   mi-tt-dns --probe 127.0.0.1:5453 example.com   — один вопрос A, код возврата 0 при ответе
 //!   mi-tt-dns --version
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -292,7 +294,31 @@ fn servfail(q: &[u8]) -> Vec<u8> {
     r
 }
 
+// Только совпадающие запросы, которые сейчас выполняются. TTL и кэш остаются у dnsmasq.
+#[derive(Default)]
+struct Pending(Mutex<HashMap<Vec<u8>, Arc<OnceLock<Vec<u8>>>>>);
+
+impl Pending {
+    fn resolve(&self, q: &[u8], send: impl FnOnce() -> Vec<u8>) -> Vec<u8> {
+        // Один стандартный вопрос без дополнительных записей (в т.ч. TSIG).
+        if q.len() < 12 || q[2] & 0xf8 != 0 || q[4..12] != [0,1,0,0,0,0,0,0] {
+            return send();
+        }
+        let key = &q[2..];
+        let Ok(mut map) = self.0.lock() else { return send() };
+        let slot = map.entry(key.to_vec()).or_default().clone();
+        drop(map);
+        let mut reply = slot.get_or_init(send).clone();
+        if let Ok(mut map) = self.0.lock() {
+            if map.get(key).is_some_and(|s| Arc::ptr_eq(s, &slot)) { map.remove(key); }
+        }
+        if reply.len() >= 2 { reply[..2].copy_from_slice(&q[..2]); }
+        reply
+    }
+}
+
 struct Proxy {
+    pending: Pending,
     pool: Pool,
     fallback: Option<String>,
     stats: Stats,
@@ -304,6 +330,10 @@ impl Proxy {
         if q.len() < 12 {
             return Vec::new();
         }
+        self.pending.resolve(q, || self.resolve(q))
+    }
+
+    fn resolve(&self, q: &[u8]) -> Vec<u8> {
         match self.pool.query(q) {
             Ok(r) if r.len() >= 2 && r[..2] == q[..2] => {
                 self.stats.upstream_ok.fetch_add(1, Ordering::Relaxed);
@@ -486,7 +516,7 @@ pub fn main() {
     let a = parse_args(&args);
     let up = upstream(&a).unwrap_or_else(|e| usage(&e));
     let label = format!("{}{}", if a.proto == Proto::Doh { "doh " } else { "dot " }, a.target);
-    let proxy = Arc::new(Proxy { pool: Pool { up, idle: Mutex::new(Vec::new()), next: AtomicU64::new(0) }, fallback: a.fallback.clone(), stats: Stats::default() });
+    let proxy = Arc::new(Proxy { pending: Pending::default(), pool: Pool { up, idle: Mutex::new(Vec::new()), next: AtomicU64::new(0) }, fallback: a.fallback.clone(), stats: Stats::default() });
 
     let udp = UdpSocket::bind(a.listen).unwrap_or_else(|e| usage(&format!("{}: {e}", a.listen)));
     let tcp = TcpListener::bind(a.listen).unwrap_or_else(|e| usage(&format!("{} (TCP): {e}", a.listen)));
@@ -564,6 +594,29 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simultaneous_questions_keep_their_ids() {
+        let pending = Pending::default();
+        let q = build_query("example.com");
+        let mut other = q.clone();
+        other[..2].copy_from_slice(&[42,7]);
+        let (tx, rx) = mpsc::channel();
+        std::thread::scope(|s| {
+            let a = s.spawn(|| pending.resolve(&q, || {
+                tx.send(()).unwrap();
+                for _ in 0..1000 {
+                    if pending.0.lock().unwrap().values().any(|v| Arc::strong_count(v) >= 3) { break; }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                q.clone()
+            }));
+            rx.recv().unwrap();
+            assert_eq!(pending.resolve(&other, || panic!("duplicate")), other);
+            assert_eq!(a.join().unwrap(), q);
+        });
+        assert!(pending.0.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn ipv6_only_after_all_ipv4() {

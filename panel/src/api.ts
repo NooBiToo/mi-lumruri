@@ -30,7 +30,7 @@ export type TlsProfile = 'chrome' | 'chrome_canary' | 'safari' | 'firefox' | 'ok
 /** Профиль TrustTunnel; backup — запасной сервер (пароль — backup_password в секретах). */
 /** Telegram через WebSocket: запасной путь — профиль (через VPN) или напрямую (via не задан). */
 export interface TgWsConfig { via?: string }
-export interface Profile { id: string; name: string; kind: ProfileKind; on_failure: 'block' | 'direct'; tunnel?: number; endpoint?: Endpoint; backup?: Endpoint; prefer_fastest?: boolean; proxy?: ProxyInfo; sub_pick?: string; sub_auto?: boolean }
+export interface Profile { id: string; name: string; kind: ProfileKind; on_failure: 'block' | 'direct'; tunnel?: number; mtu?: number; endpoint?: Endpoint; backup?: Endpoint; prefer_fastest?: boolean; proxy?: ProxyInfo; sub_pick?: string; sub_auto?: boolean }
 export interface Network { id: string; name: string; ssid: string; segment?: string; subnet?: string; bridge?: string; ports?: string[] }
 export interface Device { id: string; name: string; mac: string; network: string }
 
@@ -313,6 +313,7 @@ export interface ModulesResponse {
 
 /** Состояние роутера (GET /health). */
 export interface HealthResponse {
+  acceleration?: { nss: boolean; ecm: boolean }
   ok: boolean; issues: Issue[]; error?: ApiError
   at_ms: number; cpu: number | null; cores: number[]; load: number[]; uptime: number | null
   mem: { total: number; available: number } | null
@@ -336,8 +337,27 @@ export interface StatsResponse {
 }
 /** Замер скорости и задержки (mitt-speed.sh): Мбит/с по пути или ошибка; задержка — мс до TCP-подключения. */
 export type SpeedPath = { mbps: number; bytes: number } | { error: string }
-export interface SpeedState { state: 'running' | 'done'; started: number; at: number; ping: { primary: number | null; backup: number | null }; direct: SpeedPath | null; tunnel: SpeedPath | null }
-export interface SpeedResponse { ok: boolean; running?: boolean; speed: SpeedState | null; issues: Issue[]; error?: ApiError }
+export interface SpeedOptions { tunnel?: number; streams?: 1 | 4 | 8; budget_mb?: 50 | 200 | 500; compare?: boolean }
+export interface SpeedTrial { mtu: number; protocol: 'http2' | 'http3'; download: SpeedPath }
+export interface SpeedIcmp { latency: number | null; jitter: number | null; loss: number | null }
+export interface SpeedState {
+  profile?: string | null
+  tunnel_no?: number
+  mtu?: number | null
+  budget_mb?: number
+  direct_pps?: number
+  tunnel_pps?: number
+  streams?: number
+  role?: 'primary' | 'backup'
+  direct_up?: SpeedPath
+  tunnel_up?: SpeedPath
+  direct_icmp?: SpeedIcmp | null
+  tunnel_icmp?: SpeedIcmp | null
+  direct_cpu?: number[]
+  tunnel_cpu?: number[]
+  trials?: SpeedTrial[]
+  state: 'running' | 'done'; started: number; at: number; ping: { primary: number | null; backup: number | null }; direct: SpeedPath | null; tunnel: SpeedPath | null }
+export interface SpeedResponse { history?: SpeedState[]; ok: boolean; running?: boolean; speed: SpeedState | null; issues: Issue[]; error?: ApiError }
 export interface UpdateResponse { ok: boolean; running?: boolean; update?: UpdateState | null; queued?: boolean; issues: Issue[]; error?: ApiError }
 
 /** Итог обновления по подписке TrustTunnel (mitt-sub.sh); время — unix-секунды; updated — когда параметры менялись. */
@@ -373,7 +393,7 @@ export const manage = {
   installModule: (name: string, target: string) => call<ManageResponse>('/modules/install', json({ name, target })),
   removeModule: (name: string) => call<ManageResponse>('/modules/remove', json({ name })),
   speed: () => call<SpeedResponse>('/speed'),
-  startSpeed: () => call<SpeedResponse>('/speed', json({})),
+  startSpeed: (options: SpeedOptions = {}) => call<SpeedResponse>('/speed', json(options)),
   setNotify: (b: NotifySet) => call<ManageResponse>('/notify', json(b)),
   testNotify: () => call<ManageResponse>('/notify/test', json({})),
   exportBackup: (secrets: boolean, passphrase?: string) => call<BackupExportResponse>('/backup/export', json({ secrets, passphrase })),

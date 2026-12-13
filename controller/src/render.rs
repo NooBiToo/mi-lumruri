@@ -338,6 +338,10 @@ pub fn fallback_addrs(server: &str, text: &str) -> Vec<std::net::IpAddr> {
 /// client.toml с запасными IP: домен идёт первым, за ним IP — если DNS при запуске не отвечает, клиент не завершается
 /// («Failed to resolve endpoint»), а подключается по IP. Имя в TLS (`hostname`) остаётся прежним.
 pub fn client_toml_with(e: &Endpoint, password: &str, fallback: &[std::net::IpAddr]) -> String {
+    tuned_toml(e, password, fallback, TUN_MTU)
+}
+
+fn tuned_toml(e: &Endpoint, password: &str, fallback: &[std::net::IpAddr], mtu: u16) -> String {
     // домен в addresses клиент разрешает сам (проверено на trusttunnel_client 1.1.12 и 1.3.0)
     let server = match e.server.parse::<std::net::IpAddr>() {
         Ok(ip) => ip.to_string(),
@@ -382,7 +386,7 @@ dns_upstreams = []\n\
 device_name = \"{TUN_DEVICE}\"\n\
 included_routes = []\n\
 excluded_routes = []\n\
-mtu_size = {TUN_MTU}\n\
+mtu_size = {mtu}\n\
 change_system_dns = false\n",
         host = toml_str(&host),
         addr = addr,
@@ -653,7 +657,8 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
         if p.kind == crate::model::ProfileKind::Amneziawg {
             // сервер модуля amneziawg: конфигурация из секретов (проверена в act_of)
             let text = secrets.profiles[p.id.as_str()].link.as_deref().unwrap_or_default();
-            let c = crate::awg::parse(text).map_err(|m| vec![Issue::new(format!("secrets.profiles.{}.link", p.id), "bad_link", m)])?;
+            let mut c = crate::awg::parse(text).map_err(|m| vec![Issue::new(format!("secrets.profiles.{}.link", p.id), "bad_link", m)])?;
+            c.mtu = p.mtu.or(c.mtu);
             tunnels.push(TunRender {
                 index: n,
                 profile: p.id.clone(),
@@ -680,7 +685,7 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
                 engine: Engine::SingBox,
                 fail_open,
                 fastest: false,
-                config: crate::proxy::singbox_config(&px, &dev, n, v6),
+                config: crate::proxy::singbox_config(&px, &dev, n, v6, p.mtu.unwrap_or(1400)),
                 addr: None,
                 client_backup_toml: None,
                 primary_addr: None,
@@ -694,10 +699,11 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
             return Err(vec![Issue::new("profiles", "bad_username", "имя пользователя содержит недопустимые символы")]);
         }
         let fallback = known_addrs.as_deref().map(|t| fallback_addrs(&e.server, t)).unwrap_or_default();
-        let main_toml = with_device(with_ipv6(client_toml_with(e, secrets.profiles[p.id.as_str()].password.as_deref().unwrap_or_default(), &fallback), v6), &dev);
+        let mtu = p.mtu.unwrap_or(TUN_MTU);
+        let main_toml = with_device(with_ipv6(tuned_toml(e, secrets.profiles[p.id.as_str()].password.as_deref().unwrap_or_default(), &fallback, mtu), v6), &dev);
         let client_backup_toml = p.backup.as_ref().and_then(|b| {
             let pw = secrets.profiles.get(p.id.as_str())?.backup_password.as_deref()?;
-            Some(with_device(with_ipv6(client_toml(b, pw), v6), &dev))
+            Some(with_device(with_ipv6(tuned_toml(b, pw, &[], mtu), v6), &dev))
         });
         let primary_addr = client_backup_toml.as_ref().map(|_| format!("{} {}\n", e.server, e.port));
         let mut servers_addr = format!("primary {} {}\n", e.server, e.port);
@@ -787,6 +793,7 @@ mod tests {
 
     #[test]
     fn client_toml_tls_profile_and_client_random() {
+        assert!(tuned_toml(&ep(), "p", &[], 1392).contains("mtu_size = 1392\n"));
         let t = client_toml(&ep(), "p");
         assert!(t.contains("tls_profile = \"chrome\"\n") && t.contains("client_random = \"\"\n") && t.contains("client_random_auth_key = \"\"\n"), "{t}");
         let e = Endpoint { tls_profile: Some(crate::model::TlsProfile::ChromeCanary), client_random_auth_key: Some("00ff".into()), ..ep() };

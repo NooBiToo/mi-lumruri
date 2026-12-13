@@ -76,4 +76,10 @@ timeout 60 env -i PATH="$SB" MITT_ROOT="$R" MITT_QUIET=1 LT="$LT" LIB="$ROOT/pac
   "$Q" -L "$F" "$F/bin/busybox" ash -c '. "$LIB"; tunnel_tick; tunnel_tick; tunnel_tick' >>"$W/out" 2>&1
 [ "$(grep -c 'https://' "$LT/curl.log")" = 1 ] && ok "e: три вызова подряд — одна проверка" || bad "e: проверок $(grep -c 'https://' "$LT/curl.log")"
 
+# Сетевой процесс отдаёт результат следующей итерации. Состояние меняет только родитель.
+rm -f "$S/tunnel.json" "$S/watch.json"
+timeout 90 env -i PATH="$SB" MITT_ROOT="$R" MITT_QUIET=1 LT="$LT" LIB="$ROOT/package/scripts/mitt-lib.sh" \
+  "$Q" -L "$F" "$F/bin/busybox" ash -c '. "$LIB"; CHECKS=0; tunnel_tick 0 async; [ -s "$STATE/check.pid" ] || exit 1; wait; tunnel_tick 0 async' >>"$W/out" 2>&1
+grep -q '"ok":true' "$S/watch.json" && [ ! -e "$S/check.pid" ] && ok "асинхронный сторож" || bad "ответ не получен"
+
 [ $FAIL -eq 0 ] && echo "ИТОГ: ПРОЙДЕНО" || { echo "ИТОГ: ЕСТЬ ОШИБКИ"; exit 1; }

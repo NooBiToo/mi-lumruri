@@ -382,6 +382,8 @@ pub struct Profile {
     /// Номер туннеля 0..=15: стабильный, не сдвигается при удалении других профилей.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub tunnel: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtu: Option<u16>,
     /// Точка подключения. Пароль хранится отдельно (secrets.json) и в API не попадает.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<Endpoint>,

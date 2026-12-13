@@ -262,9 +262,12 @@ tuns_ready() {
 # Проба сторожа туннеля: короткий HTTPS-запрос через TUN к 1.1.1.1, при неудаче — к 8.8.8.8 (решение — tunnel_tick).
 WATCH_CURL="${MITT_WATCH_CURL:-curl}"
 tunnel_probe() {
-  local u
+  local u elapsed
   for u in https://1.1.1.1/cdn-cgi/trace https://8.8.8.8/; do
-    "$WATCH_CURL" -sk --interface "${TD:-mitt0}" --max-time 6 -o /dev/null "$u" 2>/dev/null && return 0
+    if elapsed="$("$WATCH_CURL" -sk --interface "${TD:-mitt0}" --max-time 6 -w '%{time_starttransfer}' -o /dev/null "$u" 2>/dev/null)"; then
+      awk -v t="$elapsed" 'BEGIN { if (t + 0 > 0) printf "%d", t * 1000 + 0.5 }'
+      return 0
+    fi
   done
   return 1
 }
@@ -293,8 +296,26 @@ primary_reachable() {
 # перезапуск клиента, не чаще раза в 5 мин), запасной сервер (нет связи дольше 2 мин — на другой; на запасном раз в
 # 5 мин проверка основного, два ответа подряд — возврат) и выбор по задержке (рендер: fastest). Сценарий делает только
 # пробы и действия: остановить клиент (цикл службы запустит его с файлом tt_config), уведомление, журнал.
+probe_collect() {
+  local job="$1" due="$2" w="" fb="" pp="" pb="" latency="" hp hb first
+  case " $(echo $due) " in *" watch "*) if latency="$(tunnel_probe)"; then w=ok; else w=fail; fi;; esac
+  case " $(echo $due) " in *" failback "*) if primary_reachable; then fb=ok; else fb=fail; fi;; esac
+  case " $(echo $due) " in *" fastest "*)
+    hp="$(sed -n 's/^primary //p' "$TR/servers.addr" 2>/dev/null)"; hb="$(sed -n 's/^backup //p' "$TR/servers.addr" 2>/dev/null)"
+    if [ -n "$hp" ] && [ -n "$hb" ]; then
+      # shellcheck disable=SC2086
+      ping_ms $hp >"$job.primary" &
+      first=$!
+      pb="$(ping_ms $hb)"
+      wait "$first"
+      pp="$(cat "$job.primary")"; rm -f "$job.primary"; pp="${pp:--}"; pb="${pb:--}"
+    fi;;
+  esac
+  printf '%s %s %s %s %s\n' "${w:-x}" "${fb:-x}" "${pp:-x}" "${pb:-x}" "${latency:-x}" >"$job.tmp" && mv -f "$job.tmp" "$job.done"
+}
+
 tunnel_tick() { # tunnel_tick [<номер туннеля>]
-  local st con=0 tun=0 bk=0 fa=0 due w="" fb="" pp="" pb="" hp hb cfg a rest
+  local st con=0 tun=0 bk=0 fa=0 due="" w="" fb="" pp="" pb="" cfg a rest job="" worker owner latency=""
   tun_ctx "${1:-0}"
   # sing-box и AmneziaWG о подключении не пишут: «подключён» — процесс жив (проверку трафика делает сторож)
   if [ "$TE" != trusttunnel ]; then pid_alive "$TP" && con=1
@@ -306,18 +327,34 @@ tunnel_tick() { # tunnel_tick [<номер туннеля>]
   cfg="$cfg failover_after=${MITT_FAILOVER_AFTER:-120} failback_every=${MITT_FAILBACK_EVERY:-300}"
   cfg="$cfg fastest_every=${MITT_FASTEST_EVERY:-1800} fastest_margin=${MITT_FASTEST_MARGIN:-20}"
   # shellcheck disable=SC2086
-  due="$(ctl tunnel due --dir "$TS" connected=$con tun=$tun backup=$bk fastest=$fa $cfg 2>>"$LOG/service.log")" || return 0
-  case " $(echo $due) " in *" watch "*) if tunnel_probe; then w=ok; else w=fail; fi;; esac
-  case " $(echo $due) " in *" failback "*) if primary_reachable; then fb=ok; else fb=fail; fi;; esac
-  case " $(echo $due) " in *" fastest "*)
-    hp="$(sed -n 's/^primary //p' "$TR/servers.addr" 2>/dev/null)"; hb="$(sed -n 's/^backup //p' "$TR/servers.addr" 2>/dev/null)"
-    if [ -n "$hp" ] && [ -n "$hb" ]; then
-      # shellcheck disable=SC2086
-      pp="$(ping_ms $hp)"; pb="$(ping_ms $hb)"; pp="${pp:--}"; pb="${pb:--}"
-    fi;;
-  esac
+  if [ "${2:-}" = async ] && [ -s "$TS/check.pid" ]; then
+    read -r worker job owner <"$TS/check.pid"
+    if kill -0 "$worker" 2>/dev/null; then return 0; fi
+    rm -f "$TS/check.pid"
+    if [ "$owner" != "$(cat "$STATE/$TP.pid")" ]; then rm -f "$job.done"; return 0; fi
+  fi
+  if [ -z "$job" ] && { [ "${2:-}" != async ] || [ "$CHECKS" -lt 3 ]; }; then
+    due="$(ctl tunnel due --dir "$TS" connected=$con tun=$tun backup=$bk fastest=$fa $cfg 2>>"$LOG/service.log")" || return 0
+  fi
+  # Состояние меняет только цикл службы. В фоне — исключительно сетевые измерения.
+  if [ -n "$due" ]; then
+    job="$TS/check.$$.$(date +%s)"
+    if [ "${2:-}" = async ]; then
+      probe_collect "$job" "$due" &
+      echo "$! $job $(cat "$STATE/$TP.pid")" >"$TS/check.pid"
+      CHECKS=$((CHECKS + 1))
+      return 0
+    fi
+    probe_collect "$job" "$due"
+  fi
+  if [ -n "$job" ] && [ -f "$job.done" ]; then
+    read -r w fb pp pb latency <"$job.done"
+    rm -f "$job.done"
+    [ "$w" = x ] && w=""; [ "$fb" = x ] && fb=""
+    [ "$pp" = x ] && pp=""; [ "$pb" = x ] && pb=""
+  fi
   # shellcheck disable=SC2086
-  ctl tunnel step --dir "$TS" connected=$con tun=$tun backup=$bk fastest=$fa $cfg ${w:+watch=$w} ${fb:+failback=$fb} \
+  ctl tunnel step --dir "$TS" latency="$latency" connected=$con tun=$tun backup=$bk fastest=$fa $cfg ${w:+watch=$w} ${fb:+failback=$fb} \
     ${pp:+ping_primary=$pp} ${pb:+ping_backup=$pb} 2>>"$LOG/service.log" >"$TS/tunnel.actions"
   while read -r a rest; do
     case "$a" in

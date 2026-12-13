@@ -118,9 +118,9 @@ async function setFastest(on: boolean) {
     </p>
     <label v-if="backup && !open" class="backup__fastest">
       <ToggleSwitch :model-value="!!profile?.prefer_fastest" input-id="prefer-fastest" :disabled="fastBusy" @update:model-value="setFastest" />
-      <span>{{ t('Подключаться к серверу с меньшей задержкой') }}</span>
+      <span>{{ t('Выбирать сервер по качеству связи') }}</span>
     </label>
-    <p v-if="backup && !open && profile?.prefer_fastest" class="hint">{{ t('Роутер раз в полчаса замеряет задержку до обоих серверов и переходит на заметно более быстрый (на 30 % и не меньше чем на 20 мс, два замера подряд). Отказ сервера по-прежнему переключает сразу') }}</p>
+    <p v-if="backup && !open && profile?.prefer_fastest" class="hint">{{ t('Каждые 30 минут роутер сравнивает задержку, стабильность и доступные замеры скорости. Для перехода нужны две проверки подряд.') }}</p>
     <form v-if="open" class="backup" @submit.prevent="submit">
       <div class="field">
         <label for="bk-paste" class="field__label">{{ t('Ссылка или конфигурация запасного сервера') }}</label>

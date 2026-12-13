@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
+    pub quality: Vec<Sample>,
     pub watch_fails: u32,
     pub watch_restart: u64,
     pub watch_next: u64,
@@ -25,6 +26,32 @@ pub struct State {
     pub failback_ok: u32,
     pub fastest_next: u64,
     pub fastest_ok: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sample {
+    at: u64,
+    backup: bool,
+    ok: bool,
+    latency: Option<u64>,
+    disconnected: bool,
+}
+
+/// Баллы в миллисекундах. Сопоставляем скорость только для двух свежих замеров
+/// одинакового размера с одинаковым числом потоков. Ошибка TCP всегда приоритетнее.
+fn penalty(history: &[Sample], backup: bool, speed: Option<u64>) -> u64 {
+    let points: Vec<_> = history.iter().filter(|s| s.backup == backup).collect();
+    let mut cost = speed.map_or(0, |v| 2000 / v.max(10));
+    if points.len() >= 3 {
+        let failures = points.iter().filter(|p| !p.ok).count() as u64;
+        cost += 300 * failures / points.len() as u64;
+        cost += 40 * points.iter().filter(|p| p.disconnected).count().min(4) as u64;
+        let times: Vec<_> = points.iter().filter_map(|s| s.latency).map(|ms| ms.min(2000)).collect();
+        if times.len() > 1 {
+            cost += times.windows(2).map(|w| w[0].abs_diff(w[1])).sum::<u64>() / (times.len()-1) as u64;
+        }
+    }
+    cost
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +113,8 @@ pub struct Obs {
     pub fastest: bool,
     pub endpoint: Option<Ep>,
     pub watch: Option<bool>,
+    pub latency: Option<u64>,
+    pub speeds: [Option<u64>; 2],
     pub failback: Option<bool>,
     /// Задержка, мс: Some(None) — замер был, сервер не ответил.
     pub ping_primary: Option<Option<u64>>,
@@ -143,6 +172,14 @@ pub fn due(st: &mut State, o: &Obs, c: &Cfg) -> Vec<&'static str> {
 pub fn step(st: &mut State, o: &Obs, c: &Cfg) -> Out {
     let mut out = Out { endpoint: o.endpoint, ..Default::default() };
     let now = o.now;
+    if o.fastest && o.backup {
+        st.quality.retain(|p| p.at <= now && now - p.at <= 900);
+        let down = !o.connected && st.down_since.is_none();
+        if down || o.watch.is_some() {
+            st.quality.push(Sample { at: now, backup: o.endpoint == Some(Ep::Backup), ok: o.watch == Some(true), latency: o.latency, disconnected: down });
+            if st.quality.len() > 32 { st.quality.remove(0); }
+        }
+    } else { st.quality.clear(); }
     // сторож
     if let Some(ok) = o.watch {
         if ok {
@@ -210,7 +247,10 @@ pub fn step(st: &mut State, o: &Obs, c: &Cfg) -> Out {
         let js = |v: Option<u64>| v.map_or("null".to_string(), |x| x.to_string());
         out.fastest_json = Some(Some(format!("{{\"at\":{now},\"primary\":{},\"backup\":{}}}\n", js(pp), js(pb))));
         let (pc, po) = if cur == Ep::Primary { (pp, pb) } else { (pb, pp) };
-        let better = match (pc, po) {
+        let scores = [pp, pb].map(|p| p.map(|x| x.min(60000)));
+        let score = |i: usize| scores[i].map(|x| x + penalty(&st.quality, i == 1, o.speeds[i]));
+        let (a,b) = if cur == Ep::Primary { (score(0),score(1)) } else { (score(1),score(0)) };
+        let better = match (a, b) {
             (_, None) => false,
             (None, Some(_)) => true,
             (Some(c_), Some(o_)) => o_ * 10 <= c_ * 7 && c_.saturating_sub(o_) >= c.fastest_margin,
@@ -224,7 +264,7 @@ pub fn step(st: &mut State, o: &Obs, c: &Cfg) -> Out {
                 st.down_since = None;
                 st.failback_ok = 0;
                 let pcs = pc.map_or("нет ответа".to_string(), |x| x.to_string());
-                out.actions.push(Action::Log(format!("сервер: {} быстрее ({} мс против {pcs} мс) — переключение", other.ru(), po.unwrap_or(0))));
+                out.actions.push(Action::Log(format!("сервер: {} лучше по качеству (TCP {} мс против {pcs} мс) — переключение", other.ru(), po.unwrap_or(0))));
                 out.actions.push(Action::Notify("failover".into(), format!("failover_{}", other.name()), String::new()));
                 push_restart(&mut out);
             }
@@ -274,6 +314,8 @@ fn parse(dir: &Path, args: &[&str], now: u64) -> (State, Obs, Cfg) {
         backup: b("backup"),
         fastest: b("fastest"),
         endpoint,
+        latency: m.get("latency").and_then(|v|v.parse().ok()),
+        speeds: if m.contains_key("ping_primary") { crate::speed::recent_pair(dir,now) } else { [None,None] },
         watch: m.get("watch").map(|v| v == "ok"),
         failback: m.get("failback").map(|v| v == "ok"),
         ping_primary: ping("ping_primary"),
@@ -364,6 +406,14 @@ pub fn wait(ms: u64, cond: &[&str]) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quality_accounts_for_loss_jitter_and_speed() {
+        let sample = Sample { at: 1, backup: false, ok: true, latency: Some(20), disconnected: false };
+        let history = [sample.clone(), Sample { latency: Some(80), ..sample.clone() }, Sample { ok: false, disconnected: true, ..sample }];
+        assert!(penalty(&history, false, Some(10)) > penalty(&history, true, Some(80)));
+        assert_eq!(penalty(&[], false, None), 0);
+    }
 
     fn obs(now: u64) -> Obs {
         Obs { now, connected: true, tun: true, ..Default::default() }

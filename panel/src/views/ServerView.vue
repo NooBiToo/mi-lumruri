@@ -403,7 +403,7 @@ const nothingSelected = computed(() => !!simple.value && simple.value.mode === '
           <p v-if="tunnel.detail" class="hint">{{ tunnel.detail }}</p>
         </div>
         <BackupServer v-if="!firstTime && !isProxy" />
-        <SpeedCard v-if="!firstTime" />
+        <SpeedCard v-if="!firstTime && !adding" :key="profile?.id" @mtu="form.mtu = String($event)" @recommend="(trial) => { form.mtu = String(trial.mtu); form.quic = trial.protocol === 'http3'; advanced = true }" />
       </div>
 
       <form class="card" @submit.prevent="submit">
@@ -494,6 +494,11 @@ const nothingSelected = computed(() => !!simple.value && simple.value.mode === '
         </div>
 
         </template>
+        <div class="field">
+          <label for="srv-mtu" class="field__label">MTU</label>
+          <InputText id="srv-mtu" v-model="form.mtu" inputmode="numeric" maxlength="4" :placeholder="t('По умолчанию')" />
+          <span class="field__hint">{{ t('MTU от 1280 до 1500') }}</span>
+        </div>
         <div class="field">
           <span id="srv-fail-label" class="field__label">{{ t('Если сервер недоступен, сайты из списка') }}</span>
           <Segmented v-model="form.onFailure" :options="FAILURE" :label="t('Если сервер недоступен')" name="onfail" />

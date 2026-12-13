@@ -16,7 +16,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.17.1'
+const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.18.0'
 const OUT = args.includes('--out') ? args[args.indexOf('--out') + 1] : join(ROOT, 'out', 'package')
 const PKG = join(OUT, 'mi-lumruri')
 const DL = join(ROOT, '.tools', 'lab', 'dl')
@@ -171,7 +171,7 @@ writeFileSync(join(PKG, 'payload', 'scripts', 'modules.json'), JSON.stringify(ca
 }
 files.sort((a, b) => a.path.localeCompare(b.path))
 const manifest = {
-  name: 'mi-lumruri', version: VERSION, target: 'rc06-1.1.38-aarch64', created: '2026-11-18', pubkey: pubHex, files,
+  name: 'mi-lumruri', version: VERSION, target: 'rc06-1.1.38-aarch64', created: '2026-12-13', pubkey: pubHex, files,
   data_bytes: files.reduce((s, f) => s + f.size, 0), tmp_bytes: files.reduce((s, f) => s + (f.unpacked_size ?? f.size), 0),
 }
 const mbytes = Buffer.from(JSON.stringify(manifest, null, 1) + '\n')

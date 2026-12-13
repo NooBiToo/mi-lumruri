@@ -118,6 +118,7 @@ pub fn get() -> Response {
         status: 200,
         body: json!({
             "ok": true, "at_ms": at_ms,
+            "acceleration": {"nss": sys.join("module/qca_nss_drv").is_dir(), "ecm": sys.join("module/ecm").is_dir()},
             "cpu": cpu, "cores": cores, "load": load, "uptime": uptime,
             "mem": m.map(|(t, a)| json!({ "total": t, "available": a })),
             "temps": ts,

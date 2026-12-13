@@ -26,8 +26,10 @@ engines_start() {
     touch "$STATE/dnsproxy.wanted"
     # аргументы по одному в строке, без пробелов (формирует рендер)
     # shellcheck disable=SC2046
-    pid_alive dnsproxy || start_bg dnsproxy "$BIN/mi-tt-dns" $(cat "$RENDER/dns-proxy.args") --fallback "$(resolv_file)" --status "$STATE/dns-proxy.json"
-    ctl wait 2000 ok -- "$BIN/mi-tt-dns" --probe 127.0.0.1:5453 example.com
+    if ! pid_alive dnsproxy; then
+      start_bg dnsproxy "$BIN/mi-tt-dns" $(cat "$RENDER/dns-proxy.args") --fallback "$(resolv_file)" --status "$STATE/dns-proxy.json"
+      ctl wait 2000 ok -- "$BIN/mi-tt-dns" --probe 127.0.0.1:5453 example.com
+    fi
   fi
   # DoH/DoT для доменов туннеля: сокеты привязаны к TUN туннеля DNS (до его появления вопросы не уходят); запасного пути нет
   if [ -f "$RENDER/dns-tunnel.args" ]; then
@@ -40,6 +42,7 @@ engines_start() {
   local n started=""
   for n in $(tun_nums); do
     tun_ctx "$n"
+    if pid_alive "$TP" && tun_ready "$TD"; then touch "$STATE/$TP.wanted"; continue; fi
     if [ "$TE" = sing-box ]; then
       if [ ! -x "$(module_bin sing-box)" ]; then mlog "туннель $n: модуль sing-box недоступен — сервер не запущен"; continue; fi
       touch "$STATE/$TP.wanted"
@@ -89,9 +92,49 @@ dns_sync() { # dnsmasq: наш файл в активном conf-dir стока 
   ${MITT_DNSMASQ_RESTART:-/etc/init.d/dnsmasq restart} >>"$LOG/dnsmasq-restart.log" 2>&1
   mlog "dnsmasq: файл mi-lumruri обновлён, служба перезапущена"
 }
+same_render() {
+  { [ ! -e "$RENDER.prev/$1" ] && [ ! -e "$RENDER/$1" ]; } || cmp -s "$RENDER.prev/$1" "$RENDER/$1"
+}
+same_client() {
+  same_render "$1" && return 0
+  [ -s "$RENDER.prev/$1" ] && [ -s "$RENDER/$1" ] || return 1
+  # Адреса после первого — изученные резервные IP для следующего запуска.
+  # При их появлении текущая сессия сохраняется. Сравнение внутри ash, без файлов.
+  local pattern='s/^\(addresses = \["[^"]*"\), .*\]$/\1]/'
+  [ "$(sed "$pattern" "$RENDER.prev/$1")" = "$(sed "$pattern" "$RENDER/$1")" ]
+}
+# До остановки смотрим старый список: он включает удалённые и сменившие тип профили.
+stop_changed() {
+  local n dev profile engine dir proc pair file
+  if [ -f "$RENDER.prev/tunnels.list" ]; then
+    while read -r n dev profile engine; do
+      dir=""; [ "$n" = 0 ] || dir="tun$n/"
+      if grep -Fqx "$n $dev $profile $engine" "$RENDER/tunnels.list" 2>/dev/null &&
+         same_client "${dir}client.toml" && same_render "${dir}client-backup.toml" &&
+         same_render "${dir}sing-box.json" && same_render "${dir}awg.uapi" && same_render "${dir}awg.addr"; then
+        continue
+      fi
+      case "$engine" in
+        amneziawg) proc="awg$n";;
+        sing-box) proc="singbox$n";;
+        *) proc="trusttunnel$n"; [ "$n" != 0 ] || proc=trusttunnel;;
+      esac
+      rm -f "$STATE/$proc.wanted"
+      pid_stop "$proc"
+      ctl wait 10000 tun-gone "$dev"
+      rm -f "$STATE/${dir}tunnel.json" "$STATE/${dir}endpoint" "$STATE/${dir}fastest.json" "$STATE/${dir}watch.json" "$STATE/${dir}quality.json"
+    done <"$RENDER.prev/tunnels.list"
+  fi
+  for pair in dnsproxy:dns-proxy dnstunnel:dns-tunnel tgws:tgws nfqws2:nfqws2; do
+    proc="${pair%:*}"; file="${pair#*:}.args"
+    same_render "$file" && continue
+    rm -f "$STATE/$proc.wanted"; pid_stop "$proc"
+  done
+}
 full_cycle() { # full_cycle <причина>
   if render_now; then
-    engines_stop; engines_start
+    if [ "$1" = panel-request ] && [ -d "$RENDER.prev" ]; then stop_changed; else engines_stop; fi
+    engines_start
     if admin_apply "$1"; then echo full >"$STATE/protection"; else admin_apply "$1-guard" --guard-only && echo guard >"$STATE/protection"; fi
     # dnsmasq — после применения: наборы ipset, в которые он заносит адреса доменов, к этому моменту уже созданы
     dns_sync
@@ -126,7 +169,12 @@ while [ -f "$STATE/service.wanted" ]; do
     mv -f "$STATE/module.request" "$STATE/module.request.run"; start_bg module sh "$SCR/mitt-module.sh"
   fi
   # замер скорости — в фоне, один одновременно (итог в $STATE/speed.json)
-  if [ -f "$STATE/speed.request" ] && ! pid_alive speed; then
+  if [ -f "$STATE/speed.request.run" ] && ! pid_alive speed && ! pid_alive speed-worker; then
+    pid_stop bench
+    rm -f "$STATE/bench-client.toml" "$STATE/speed.request.run" "$STATE/speed.json"
+    mlog "прерванный замер сброшен"
+  fi
+  if [ -f "$STATE/speed.request" ] && ! pid_alive speed && ! pid_alive speed-worker; then
     mv -f "$STATE/speed.request" "$STATE/speed.request.run"; start_bg speed sh "$SCR/mitt-speed.sh"
   fi
   # обновление из релизов GitHub — в фоне, одно одновременно (проверка или установка; итог в $STATE/update.json)
@@ -174,12 +222,18 @@ while [ -f "$STATE/service.wanted" ]; do
       engines_start; admin_apply "$e-restart" && echo full >"$STATE/protection"; status_write; break
     fi
   done
+  CHECKS=0
+  for check in "$STATE/check.pid" "$STATE"/tun*/check.pid; do
+    [ -s "$check" ] || continue
+    read -r worker rest <"$check"
+    if kill -0 "$worker" 2>/dev/null; then CHECKS=$((CHECKS + 1)); fi
+  done
   for n in $(tun_nums); do
     tun_ctx "$n"
     # запасной IP сервера-домена для следующего запуска клиента (см. server_addr_learn)
     pid_alive "$TP" && server_addr_learn "$n"
     # сторож, запасной сервер и выбор по задержке (решения — mi-tt-ctl tunnel; клиент перезапустит цикл выше)
-    [ -f "$STATE/$TP.wanted" ] && pid_alive "$TP" && tunnel_tick "$n"
+    [ -f "$STATE/$TP.wanted" ] && pid_alive "$TP" && tunnel_tick "$n" async
     # уведомления о состоянии туннеля
     tunnel_track "$n"
   done

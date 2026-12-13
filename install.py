@@ -99,7 +99,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         package = args.package
         if package is None:
-            adjacent = list(Path(__file__).resolve().parent.glob("mi-lumruri-ci-*.tar"))
+            adjacent = [
+                p for p in Path(__file__).resolve().parent.glob("mi-lumruri-*.tar")
+                if p.is_file() and re.fullmatch(r"mi-lumruri-(?:ci-[0-9a-f]+|[0-9]+\.[0-9]+\.[0-9]+)\.tar", p.name)
+            ]
             if len(adjacent) > 1:
                 raise ValueError("Найдено несколько пакетов. Выберите один через --package.")
             package = adjacent[0] if adjacent else download(Path(tmp))

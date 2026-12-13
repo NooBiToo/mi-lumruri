@@ -36,6 +36,10 @@ pub fn main() -> ExitCode {
             println!("mi-tt-ctl {} (schema v{})", env!("CARGO_PKG_VERSION"), model::SCHEMA_VERSION);
             ExitCode::SUCCESS
         }
+        ["speed", root] => match mi_tt::speed::run(root) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("speed: {e}"); ExitCode::from(2) }
+        },
         ["validate", cfg] => cli(handle("GET", "/config", None, cfg)),
         ["preview", cfg, req] => match read_limited(req, MAX_BODY_BYTES as u64) {
             Ok(body) => cli(handle("POST", "/preview", Some(&body), cfg)),

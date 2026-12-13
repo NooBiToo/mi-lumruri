@@ -44,6 +44,21 @@ class InstallerTest(unittest.TestCase):
                          [["ssh", "-T", "root@192.168.31.1"], ["ssh", "-t", "root@192.168.31.1"]])
         self.assertTrue(all("HostKeyAlgorithms=+ssh-rsa" in command for command in commands))
 
+    def test_stable_release_works_offline(self):
+        stable = self.package.rename(self.package.parent / "mi-lumruri-0.18.0.tar")
+        (stable.parent / "SHA256SUMS").write_text(f"{self.digest}  {stable.name}\n")
+        with patch.object(installer, "__file__", str(stable.parent / "install.py")), \
+             patch.object(sys, "argv", ["install.py"]), patch.object(installer, "download") as download, \
+             patch.object(subprocess, "run") as run:
+            installer.main()
+            download.assert_not_called()
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args_list[0].kwargs["stdin"].name, str(stable))
+            self.package.touch()
+            with self.assertRaisesRegex(ValueError, "--package"):
+                installer.main()
+            self.assertEqual(run.call_count, 2)
+
     def test_store_is_passed_to_router_installer(self):
         commands = []
         with patch.object(sys, "argv", ["install.py", "--package", str(self.package), "--store", "/mnt/usb-1a2b/mitt"]), \

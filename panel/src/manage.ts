@@ -12,6 +12,7 @@ export interface ProfileForm {
   proxy: ProxyInfo | null
   onFailure: 'block' | 'direct'
   server: string
+  mtu: string
   port: string
   sni: string
   username: string
@@ -28,7 +29,7 @@ export interface ProfileForm {
 
 export function emptyProfileForm(): ProfileForm {
   return {
-    id: '', name: '', kind: 'trusttunnel', link: '', proxy: null, onFailure: 'block', server: '', port: '443', sni: '', username: '', quic: false, antiDpi: false, certificate: '',
+    id: '', name: '', kind: 'trusttunnel', link: '', proxy: null, onFailure: 'block', server: '', mtu: '', port: '443', sni: '', username: '', quic: false, antiDpi: false, certificate: '',
     tlsProfile: 'chrome', clientRandom: '', clientRandomAuthKey: '', password: '', subscriptionUrl: '',
   }
 }
@@ -36,6 +37,7 @@ export function emptyProfileForm(): ProfileForm {
 export function profileToForm(p: Profile): ProfileForm {
   const f = emptyProfileForm()
   Object.assign(f, { id: p.id, name: p.name, onFailure: p.on_failure, kind: p.kind, proxy: p.proxy ?? null })
+  f.mtu = p.mtu == null ? '' : String(p.mtu)
   const e = p.endpoint
   if (!e) return f
   Object.assign(f, {
@@ -47,16 +49,19 @@ export function profileToForm(p: Profile): ProfileForm {
 
 /** Профиль TrustTunnel из формы. Здесь только сборка JSON и проверка порта; адрес, SNI, имя и сертификат проверяет контроллер. */
 export function formToProfile(f: ProfileForm, subscription = false): Profile | string {
+  const mtu = f.mtu.trim()
+  if (mtu && (!/^\d{4}$/.test(mtu) || Number(mtu) < 1280 || Number(mtu) > 1500)) return t('MTU от 1280 до 1500')
+  const tuning = mtu ? { mtu: Number(mtu) } : {}
   // сервер модуля sing-box: в настройках — только сводка, ссылка уходит в секреты
   if (f.kind !== 'trusttunnel') {
     // только подписка: сервер выберет роутер, когда скачает список
     if (!f.proxy && !subscription) return t('Вставьте ссылку на сервер.')
-    const p: Profile = { id: f.id.trim(), name: f.name.trim(), kind: f.kind, on_failure: f.onFailure }
+    const p: Profile = { ...tuning, id: f.id.trim(), name: f.name.trim(), kind: f.kind, on_failure: f.onFailure }
     if (f.proxy) p.proxy = f.proxy
     return p
   }
   // только подписка: адрес и логин сервер пришлёт сам — профиль без точки подключения
-  if (subscription && !f.server.trim() && !f.username.trim()) return { id: f.id.trim(), name: f.name.trim(), kind: 'trusttunnel', on_failure: f.onFailure }
+  if (subscription && !f.server.trim() && !f.username.trim()) return { ...tuning, id: f.id.trim(), name: f.name.trim(), kind: 'trusttunnel', on_failure: f.onFailure }
   const port = Number(f.port.trim())
   if (!Number.isInteger(port) || port < 1 || port > 65535) return t('Порт — целое число от 1 до 65535.')
   const endpoint: Endpoint = { server: f.server.trim(), port, username: f.username.trim(), quic: f.quic, anti_dpi: f.antiDpi }
@@ -70,7 +75,7 @@ export function formToProfile(f: ProfileForm, subscription = false): Profile | s
   const key = f.clientRandomAuthKey.trim().toLowerCase()
   if (random) endpoint.client_random = random
   if (key) endpoint.client_random_auth_key = key
-  return { id: f.id.trim(), name: f.name.trim(), kind: 'trusttunnel', on_failure: f.onFailure, endpoint }
+  return { ...tuning, id: f.id.trim(), name: f.name.trim(), kind: 'trusttunnel', on_failure: f.onFailure, endpoint }
 }
 
 /** Секреты для записи; пустое поле — значение не меняется. Пробелы в пароле не обрезаются: они могут быть его частью. */

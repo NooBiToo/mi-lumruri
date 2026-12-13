@@ -584,7 +584,13 @@ fn classify(spec: &PolicySpec, bridge_ports: &BTreeMap<String, BTreeSet<String>>
     for s in &spec.lan_subnets {
         rows.push((vec!["-d".into(), ipt_prefix(s), "-j".into(), "RETURN".into()], false));
     }
+    // Первое совпадение завершает цепочку. Повторный матч того же источника
+    // после безусловного правила или того же ipset недостижим.
+    let mut covered = BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for r in &spec.rules {
+        if covered.contains(&r.src) || !seen.insert((&r.src, &r.set)) { continue; }
+        if r.set.is_none() { covered.insert(&r.src); }
         let t = target(r);
         for src in src_variants(&r.src, bridge_ports) {
             let mut row = src;
@@ -1177,6 +1183,19 @@ pub fn ipt_tables() -> BTreeSet<(bool, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_match_removes_only_shadowed_rows() {
+        let mut p = spec();
+        let original = p.rules[0].clone();
+        let all = PolicyRule { set: None, act: Act::Direct, ..original.clone() };
+        p.rules = vec![original.clone(), original.clone(), all.clone(), original.clone()];
+        let action = |r: &PolicyRule| (r.act == Act::Tunnel).then(|| vec!["-g".into(), "test".into()]);
+        let rows = classify(&p, &BTreeMap::new(), action).unwrap();
+        assert_eq!(rows.len(), p.lan_subnets.len() + 1);
+        p.rules = vec![all, original];
+        assert!(classify(&p, &BTreeMap::new(), action).is_none());
+    }
 
     fn spec() -> PolicySpec {
         PolicySpec {

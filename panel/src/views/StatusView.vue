@@ -55,7 +55,7 @@ const speedRunning = computed(() => !!speedSt.value?.running || speedSt.value?.s
 const mbps = (p: SpeedPath | null | undefined): RouteCard['cap'] => (!p ? null : 'mbps' in p ? bitrateParts(p.mbps * 1e6, tag) : 'failed')
 function speedOf(kind: 'vpn' | 'zapret' | 'direct'): Pick<RouteCard, 'cap' | 'now' | 'title'> {
   const s = speedSt.value?.speed
-  const cap = speedRunning.value ? 'measuring' as const : s ? mbps(kind === 'vpn' ? s.tunnel : s.direct) : null
+  const cap = speedRunning.value ? 'measuring' as const : s ? mbps(kind === 'vpn' ? (s.profile && s.profile !== profile.value?.id ? null : s.tunnel) : s.direct) : null
   const r = rates.value
   const pos = (v: number) => Math.max(0, v)
   const now = kind === 'zapret' ? 'shared' as const
@@ -104,7 +104,7 @@ const cards = computed<RouteCard[]>(() => {
 })
 const devicesNote = computed(() => `${devKpi.value.value} · ${devKpi.value.note}`)
 const speedAt = computed(() => (speedSt.value?.speed?.state === 'done' ? t('замер {d}', { d: when(speedSt.value.speed.at) }) : null))
-const ping = computed(() => (speedSt.value?.speed?.state === 'done' ? speedSt.value.speed.ping : null))
+const ping = computed(() => (speedSt.value?.speed?.state === 'done' && (!speedSt.value.speed.profile || speedSt.value.speed.profile === profile.value?.id) ? speedSt.value.speed.ping : null))
 function uptimeText(u: number) {
   const d = Math.floor(u / 86400), hh = Math.floor((u % 86400) / 3600), m = Math.floor((u % 3600) / 60)
   return d ? t('{d} {h} ч', { d: plural(d, 'день', 'дня', 'дней'), h: hh }) : hh ? t('{h} ч {m} мин', { h: hh, m }) : t('{m} мин', { m })
@@ -173,6 +173,7 @@ onMounted(async () => {
           <span v-if="routerNote" class="meta">{{ routerNote }}</span>
         </div>
         <HealthTiles :ping="ping" :host="host" />
+        <span v-if="health?.acceleration" class="meta">{{ t('Модули ядра') }} · NSS {{ health.acceleration.nss ? '✓' : '—' }} · ECM {{ health.acceleration.ecm ? '✓' : '—' }}</span>
       </section>
 
       <section v-if="simple" class="ov-sec" aria-labelledby="routes-title">

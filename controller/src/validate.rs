@@ -375,6 +375,9 @@ pub fn validate_config(c: &Config) -> Vec<Issue> {
     }
     let mut tunnels: HashMap<u8, usize> = HashMap::new();
     for (i, p) in c.profiles.iter().enumerate() {
+        if p.mtu.is_some_and(|v| !(1280..=1500).contains(&v)) {
+            issues.push(Issue::new(format!("profiles[{i}].mtu"), "bad_mtu", "MTU от 1280 до 1500"));
+        }
         if p.tunnel > crate::plan::MAX_TUN {
             issues.push(Issue::new(format!("profiles[{i}].tunnel"), "bad_tunnel", format!("номер туннеля — от 0 до {}", crate::plan::MAX_TUN)));
         } else if let Some(j) = tunnels.insert(p.tunnel, i) {

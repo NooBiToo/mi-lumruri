@@ -79,6 +79,36 @@ async function simplify(page: Page) {
 }
 const config = () => JSON.parse(readFileSync(stand.opts.config, 'utf8'))
 
+test('расширенный замер и перенос рекомендации в форму без сохранения', async ({ page }) => {
+  await login(page)
+  await nav(page, /Сервер/).click()
+  const run = join(stand.opts.stateDir, 'run')
+  const before = config()
+  await page.getByText('Расширенный замер', { exact: true }).click()
+  await page.locator('input[name="streams"][value="4"]').check({ force: true })
+  await page.locator('input[name="budget"][value="200"]').check({ force: true })
+  await page.locator('#speed-compare').click({ force: true })
+  await page.getByRole('button', { name: 'Измерить загрузку и отдачу' }).click()
+  const request = join(run, 'speed.request')
+  await expect.poll(() => { try { return JSON.parse(readFileSync(request, 'utf8')) } catch { return null } }).toMatchObject({ streams: 4, budget_mb: 200, compare: true, tunnel: 0 })
+  const trials = [1280, 1350, 1400].flatMap((mtu) => ['http2', 'http3'].map((protocol) => ({ mtu, protocol, download: { mbps: mtu / 10 + (protocol === 'http3' ? 1 : 0), bytes: 20000000 } })))
+  const report = { state: 'done', at: 1800000000, profile: before.profiles[0].id, streams: 4, trials, ping: { primary: 12, backup: null },
+    direct: { mbps: 890, bytes: 20000000 }, tunnel: { mbps: 101, bytes: 20000000 }, tunnel_cpu: [30, 60, 41, 5], tunnel_icmp: { latency: 34, jitter: 5, loss: 0 } }
+  writeFileSync(join(run, 'speed.json'), JSON.stringify(report))
+  writeFileSync(join(run, 'speed-history.json'), JSON.stringify([report]))
+  rmSync(request)
+  const best = page.getByRole('button', { name: 'В форму · HTTP/3, MTU 1400' })
+  await expect(best).toBeVisible({ timeout: 10000 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.speed')).toBeVisible()
+  expect(await page.locator('.speed').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await best.click()
+  await expect(page.locator('#srv-mtu')).toHaveValue('1400')
+  await expect(page.locator('#srv-quic')).toBeChecked()
+  expect(config()).toEqual(before)
+  expect(consoleErrors).toEqual([])
+})
+
 test('второй сервер: добавление, выбор для сервиса, удаление', async ({ page }) => {
   await login(page)
   await simplify(page)

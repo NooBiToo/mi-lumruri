@@ -20,6 +20,7 @@ done
 cat >"$SB/ip" <<'EOF'
 #!/bin/sh
 [ "$(cat "$LT/tun" 2>/dev/null)" = up ] || exit 1
+[ ! -f "$LT/only1" ] || case "$*" in *mitt1*) :;; *) exit 1;; esac
 case "$*" in *addr*) echo "    inet 172.16.0.2/32 scope global mitt0";; *) echo "9: mitt0: <POINTOPOINT,UP,LOWER_UP> mtu 1350";; esac
 EOF
 # curl: задержка — по хосту ($LT/ping.<хост>, нет файла — не отвечает); скорость — по пути ($LT/direct, $LT/tunnel)
@@ -32,13 +33,15 @@ case "$*" in
     h="$(echo "$*" | sed -n 's#.*https://\[*\([^]/:]*\).*#\1#p')"
     [ -f "$LT/ping.$h" ] && { printf '%s' "$(cat "$LT/ping.$h")"; exit 0; }
     printf '0.000000'; exit 28;;
-  *speed_download*)
-    via=direct; case "$*" in *"--interface mitt0"*) via=tunnel;; esac
+  *size_upload*) printf '200 %s' "$(wc -c | tr -d ' ')";;
+  *size_download*)
+    via=direct; case "$*" in *"--interface mitt"[0-9]*) via=tunnel;; esac
     case "$(cat "$LT/$via")" in
-      fast) printf '12500000.000 25000000 200'; exit 0;;
-      timeout) printf '2500000.000 30000000 200'; exit 28;;
-      fail) printf '0.000 0 000'; exit 7;;
-      http) printf '0.000 0 503'; exit 0;;
+      split) printf '200 %s' "${*##*=}"; exit 0;;
+      fast) printf '200 25000000'; exit 0;;
+      timeout) printf '200 12000000'; exit 28;;
+      fail) printf '000 0'; exit 7;;
+      http) printf '503 4096'; exit 0;;
     esac;;
 esac
 EOF
@@ -50,7 +53,13 @@ case_() { # case_ <имя> <direct> <tunnel> <туннель up|down> <servers.a
   cp "$ROOT"/package/scripts/*.sh "$L/scripts/"
   echo "$2" >"$lt/direct"; echo "$3" >"$lt/tunnel"; echo "$4" >"$lt/tun"; printf '%b' "$5" >"$L/render/servers.addr"
   echo 0.0421 >"$lt/ping.vpn.example.com"; echo 0.120 >"$lt/ping.203.0.113.9"
-  touch "$L/run/speed.request.run"
+  if [ "$1" = nonzero ]; then
+    echo "1 mitt1 test trusttunnel" >"$L/render/tunnels.list"; touch "$lt/only1"
+  fi
+  mkdir -p "$L/bin"
+  printf '#!/bin/sh\nexec %s %s "$@"\n' "$Q" "$CTL" >"$L/bin/mi-tt-ctl"; chmod +x "$L/bin/mi-tt-ctl"
+  [ "$1" = nonzero ] || echo "0 mitt0 test trusttunnel" >"$L/render/tunnels.list"
+  echo '{}' >"$L/run/speed.request.run"
   timeout 120 env -i PATH="$SB" MITT_ROOT="$d" MITT_QUIET=1 LT="$lt" "$Q" -L "$F" "$F/bin/busybox" ash "$L/scripts/mitt-speed.sh" >"$W/$1/out" 2>&1
 }
 j() { python3 -I -c 'import json,sys
@@ -60,18 +69,76 @@ chk() { local r; r="$(j "$1" "$3")"; [ "$r" = True ] && ok "$1: $2" || bad "$1: 
 echo "(а) оба пути работают, два сервера: задержки в мс, скорость в Мбит/с, заявка снята"
 case_ a fast timeout up 'primary vpn.example.com 443\nbackup 203.0.113.9 8443\n'
 chk a "done, задержка основного 42 мс, запасного 120 мс" 's["state"]=="done" and s["ping"]=={"primary":42,"backup":120}'
-chk a "напрямую 100 Мбит/с, через туннель 20 Мбит/с (тайм-аут — по скачанному)" 's["direct"]["mbps"]==100.0 and s["tunnel"]["mbps"]==20.0 and s["tunnel"]["bytes"]==30000000'
+chk a "скорости по фактическому времени (тайм-аут — по скачанному)" 's["direct"]["mbps"]>0 and s["tunnel"]["mbps"]>0 and s["tunnel"]["bytes"]==12000000'
 [ ! -e "$W/a/root/tmp/mi-lumruri/run/speed.request.run" ] && ok "a: заявка снята" || bad "a: заявка осталась"
 grep -q -- '--interface mitt0' "$W/a/lt/curl.log" && ok "a: через туннель — --interface mitt0" || bad "a: $(cat "$W/a/lt/curl.log")"
 
 echo "(б) туннель не поднят, запасного нет, основной не отвечает: понятные ошибки, без замера через туннель"
 case_ b fast fast down 'primary dead.example.com 443\n'
-chk b "ping primary null, backup null; tunnel — «туннель не поднят»" 's["ping"]=={"primary":None,"backup":None} and s["tunnel"]=={"error":"туннель не поднят"} and s["direct"]["mbps"]==100.0'
+chk b "ping primary null, backup null; tunnel — «туннель не поднят»" 's["ping"]=={"primary":None,"backup":None} and s["tunnel"]=={"error":"туннель не поднят"} and s["direct"]["mbps"]>0'
 [ "$(grep -c -- '--interface mitt0' "$W/b/lt/curl.log")" = 0 ] && ok "b: через туннель не скачивали" || bad "b: $(cat "$W/b/lt/curl.log")"
 
 echo "(в) сбой сети и ответ 503"
 case_ c fail http up ''
 chk c "direct: curl код 7; tunnel: HTTP 503" 's["direct"]=={"error":"curl код 7"} and s["tunnel"]=={"error":"HTTP 503"}'
+
+case_ nonzero fast fast up ''
+chk nonzero "работает только mitt1" 's["tunnel"]["mbps"]>0'
+grep -q -- '--interface mitt1' "$W/nonzero/lt/curl.log" || bad "проверен другой интерфейс"
+
+# Подмена только внешних процессов. Утилита ARM64 сама распределяет бюджет и пишет историю.
+cat >"$SB/ping" <<'EOF'
+#!/bin/sh
+echo "time=8.0 ms"
+echo "time=10.0 ms"
+echo "5 packets transmitted, 2 packets received, 60% packet loss"
+EOF
+chmod +x "$SB/ping"
+L="$W/a/root/tmp/mi-lumruri"
+cat >"$L/bin/trusttunnel_client" <<'EOF'
+#!/bin/sh
+exec /bin/sleep 120
+EOF
+chmod +x "$L/bin/trusttunnel_client"
+cat >"$L/render/client.toml" <<'EOF'
+[endpoint]
+upstream_protocol = "http2"
+[listener.tun]
+device_name = "mitt0"
+included_routes = []
+mtu_size = 1350
+change_system_dns = false
+EOF
+echo '{"tunnel":0,"streams":4,"compare":true,"budget_mb":50}' >"$L/run/speed.request.run"
+echo split >"$W/a/lt/direct"; echo split >"$W/a/lt/tunnel"
+timeout 120 env -i PATH="$SB" MITT_ROOT="$W/a/root" MITT_QUIET=1 LT="$W/a/lt" "$Q" -L "$F" "$F/bin/busybox" ash "$L/scripts/mitt-speed.sh" >>"$W/a/out" 2>&1
+chk a "4 потока, загрузка, отдача, ICMP и шесть проб в бюджете 50 МБ" 'len(s["trials"])==6 and s["tunnel_icmp"]["jitter"]==2 and sum(s[k]["bytes"] for k in ("direct","tunnel","direct_up","tunnel_up"))+sum(t["download"]["bytes"] for t in s["trials"])==50000000'
+[ ! -e "$L/run/bench-client.toml" ] && grep -q 'device_name = "mitt0"' "$L/render/client.toml" && ok "временный профиль удалён, исходный сохранён" || bad "профиль"
+python3 -I -c 'import json,sys; assert len(json.load(open(sys.argv[1])))==2' "$L/run/speed-history.json" || bad "история"
+
+# Применение: обновление policy не останавливает VPN, изменение одного сервера не затрагивает другой.
+mkdir -p "$L/render/tun1"
+echo "1 mitt1 second sing-box" >>"$L/render/tunnels.list"
+echo original >"$L/render/tun1/sing-box.json"
+cp -r "$L/render" "$L/render.prev"
+echo changed >"$L/render/policy.json"
+echo 'addresses = ["vpn.example.com:443"]' >>"$L/render.prev/client.toml"
+echo 'addresses = ["vpn.example.com:443", "203.0.113.1:443"]' >>"$L/render/client.toml"
+sed -n '/^same_render()/,/^full_cycle()/p' "$ROOT/package/scripts/mitt-service.sh" | sed '$d' >"$L/changes.sh"
+cat >>"$L/changes.sh" <<'EOF'
+pid_stop() { echo "$1" >>"$STATE/stopped"; }
+ctl() { :; }
+stop_changed
+[ ! -e "$STATE/stopped" ] || exit 1
+echo different >"$RENDER/tun1/sing-box.json"
+stop_changed
+[ "$(cat "$STATE/stopped")" = singbox1 ] || exit 2
+echo original >"$RENDER/tun1/sing-box.json"
+echo changed >"$RENDER/client.toml"
+stop_changed
+[ "$(tail -n 1 "$STATE/stopped")" = trusttunnel ] || exit 3
+EOF
+env -i PATH="$SB" RENDER="$L/render" STATE="$L/run" "$Q" -L "$F" "$F/bin/busybox" ash "$L/changes.sh" && ok "выборочное применение" || bad "перезапуски: $(cat "$L/run/stopped")"
 
 # выбор сервера по задержке (tunnel_tick в mitt-lib.sh, решения — mi-tt-ctl tunnel)
 fast() { # fast <имя> <ping основного, с> <ping запасного, с> <сколько раз вызвать>

@@ -361,7 +361,7 @@ pub fn kind_of_link(link: &str) -> Option<ProfileKind> {
 }
 
 /// `sing-box.json` туннеля n: TUN `dev` без своей маршрутизации, один выход `proxy`.
-pub fn singbox_config(p: &Proxy, dev: &str, n: u8, ipv6: bool) -> String {
+pub fn singbox_config(p: &Proxy, dev: &str, n: u8, ipv6: bool, mtu: u16) -> String {
     let mut address = vec![format!("172.19.{n}.1/30")];
     if ipv6 {
         address.push(format!("fdfe:dcba:9876:{n:x}::1/126"));
@@ -372,7 +372,7 @@ pub fn singbox_config(p: &Proxy, dev: &str, n: u8, ipv6: bool) -> String {
     let v = json!({
         "log": { "level": "warn", "timestamp": true },
         "dns": { "servers": [{ "type": "local", "tag": "local" }] },
-        "inbounds": [{ "type": "tun", "tag": "tun", "interface_name": dev, "address": address, "mtu": 1400, "auto_route": false, "stack": "system" }],
+        "inbounds": [{ "type": "tun", "tag": "tun", "interface_name": dev, "address": address, "mtu": mtu, "auto_route": false, "stack": "system" }],
         "outbounds": [out],
         "route": { "final": "proxy", "default_domain_resolver": "local" },
     });
@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn config_shape() {
         let p = parse_link(&format!("vless://{UUID}@203.0.113.5:443?security=tls&sni=a.example.com")).unwrap();
-        let c: Value = serde_json::from_str(&singbox_config(&p, "mitt3", 3, true)).unwrap();
+        let c: Value = serde_json::from_str(&singbox_config(&p, "mitt3", 3, true, 1400)).unwrap();
         assert_eq!(c["inbounds"][0]["interface_name"], "mitt3");
         assert_eq!(c["inbounds"][0]["address"], json!(["172.19.3.1/30", "fdfe:dcba:9876:3::1/126"]));
         assert_eq!(c["inbounds"][0]["auto_route"], false);

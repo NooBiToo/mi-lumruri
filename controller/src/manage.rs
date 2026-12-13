@@ -808,7 +808,7 @@ pub fn handle(method: &str, path: &str, body: Option<&[u8]>, config_path: &str) 
             let d = run_dir();
             let st = std::fs::read(d.join("speed.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
             let running = d.join("speed.request").exists() || d.join("speed.request.run").exists();
-            Response { status: 200, body: json!({ "ok": true, "running": running, "speed": st, "issues": [] }) }
+            Response { status: 200, body: json!({ "ok": true, "running": running, "speed": st, "history": crate::speed::history(&d), "issues": [] }) }
         }
         ("POST", "/speed") => {
             // замер выполняет служба (CGI сам в сеть не ходит): скачивание через туннель и напрямую, задержка до серверов
@@ -816,7 +816,10 @@ pub fn handle(method: &str, path: &str, body: Option<&[u8]>, config_path: &str) 
             if d.join("speed.request").exists() || d.join("speed.request.run").exists() {
                 return Some(Response::error(409, "speed_running", "замер уже идёт"));
             }
-            let req = json!({ "requested_unix": crate::auth::now() });
+            let Some(options) = crate::speed::Options::parse(b) else {
+                return Some(Response::error(400, "bad_speed", "недопустимые параметры замера"));
+            };
+            let req = json!(options);
             match std::fs::create_dir_all(&d).map_err(|e| e.to_string()).and_then(|_| store::write_atomic(&d.join("speed.request"), req.to_string().as_bytes())) {
                 Ok(()) => Response { status: 202, body: json!({ "ok": true, "queued": true, "issues": [] }) },
                 Err(m) => Response::error(500, "write_failed", m),

@@ -4,6 +4,14 @@ import { CUSTOM_DNS, DNS_PRESETS, dnsDefault, dnsPresetIp, dnsPresetOf, dnsToFor
 const PEM = '-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ\n-----END CERTIFICATE-----'
 
 describe('профиль TrustTunnel', () => {
+  it('MTU сохраняется отдельно для профиля, пустое поле возвращает настройку клиента', () => {
+    const f = { ...emptyProfileForm(), id: 'm', name: 'Test', mtu: '1400' }
+    const p = formToProfile(f)
+    if (typeof p === 'string') throw new Error(p)
+    expect(profileToForm(p).mtu).toBe('1400')
+    expect(formToProfile({ ...f, mtu: '' })).not.toHaveProperty('mtu')
+    expect(typeof formToProfile({ ...f, mtu: '1600' })).toBe('string')
+  })
   it('минимальная форма: HTTP/2, без SNI и сертификата', () => {
     const f = { ...emptyProfileForm(), id: 'tt', name: 'TT', server: ' 203.0.113.10 ', username: ' alice ' }
     expect(formToProfile(f)).toEqual({

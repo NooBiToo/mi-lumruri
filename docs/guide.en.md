@@ -193,7 +193,7 @@ You need the [amneziawg module](#modules) (about 1 MB, it fits in internal memor
 
 You can have up to 16 servers, and they work **at the same time**: each has its own tunnel. The **Servers** card at the top of the screen lists them; click a server to open and edit it. **Add server** opens an empty form: paste the link, check the **Name** field and click Save. The first server in the list is the **default server**: everything without another server chosen goes through it. **Remove server** (click twice) removes a server; its sites and devices move to the default server.
 
-You choose which server to use on [Sites](#sites) (per service) and [Devices](#devices) (per Whole internet device), and the DNS for sites through the VPN in Settings → Network and DNS. The backup server, the watchdog and notifications work for each server separately. The speed test measures the default server.
+You choose which server to use on [Sites](#sites) (per service) and [Devices](#devices) (per Whole internet device), and the DNS for sites through the VPN in Settings → Network and DNS. The backup server, the watchdog and notifications work for each server separately. Server measures the selected profile. Overview uses the first active tunnel.
 
 With one server, the router marks traffic as before (bit `0x4000`). With more than one, the server number goes into neighbouring mark bits: the four bits the firmware reserves for the UU plugin (a game booster), or, if UU has taken them, the four bits of the backup WAN (mwan3, needed only with a second ISP). If both sets are taken, only the default server works, the rules of the other servers follow their If the server is unavailable choice, and the log and a notification give the reason. The router never touches bits that someone else uses.
 
@@ -203,11 +203,15 @@ The **Backup server** card appears on the Server screen after you save the main 
 
 If the main server does not connect for 2 minutes, the router switches to the backup. While the backup is in use, the router checks every 5 minutes whether the main server responds. After two successful checks in a row, it returns to the main server. If the backup does not connect either, the router tries the main server again after 2 minutes, and so on in turn. On each switch the client restarts, and the connection drops for a few seconds. While the backup is in use, the card says "the backup is connected now". The Remove backup server button removes it together with its password.
 
-The **Connect to the server with lower latency** switch in the same card changes how the router returns. Every half hour it measures latency to both servers (the TCP connect time from the router) and moves to a noticeably faster one: 30% faster and at least 20 ms, two measurements in a row. The measurement then decides when to return to the primary, while a server failure still switches immediately.
+**Choose server by connection quality** compares TCP latency every 30 minutes. Adjustments use failures and response variation over the last 15 minutes. Throughput only counts for fresh tests of both endpoints with matching sizes and stream counts. Switching requires a 30% and 20 ms advantage twice in a row. Failure recovery runs separately.
 
 #### Speed and latency
 
-The **Speed and latency** card on the Server screen: the Measure button shows latency to the primary and backup servers and the download speed from the router itself, directly and through the VPN. A measurement downloads up to 50 MB (a file from speed.cloudflare.com) and takes about half a minute.
+On Server, **Speed and latency** downloads up to 50 MB in total directly and through the selected active tunnel. TCP latency can be unavailable for UDP endpoints.
+
+**Advanced test** splits 50, 200 or 500 MB between download, upload and optional comparisons with 1, 4 or 8 streams. Protocol overhead is extra. Tests use speed.cloudflare.com and upload zero bytes as payload data. CPU per core and interface packets per second include background traffic. Five ICMP requests to 1.1.1.1 measure latency, jitter and loss. ICMP may be blocked. The last 12 reports across all profiles stay in RAM until reboot.
+
+TrustTunnel can open six temporary sessions in sequence to compare HTTP/2 and HTTP/3 at MTU 1280, 1350 and 1400 on the primary server. Check your session limit first. Transfer the best result to the form and save manually. For sing-box and AmneziaWG compare manual MTU values using matching tests in history. Leave MTU empty for the engine or imported default. Applying site or device changes keeps unchanged VPN clients running.
 
 #### If the connection to the server drops
 

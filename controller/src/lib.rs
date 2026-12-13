@@ -22,6 +22,7 @@ pub mod proxy;
 pub mod proxysub;
 pub mod release;
 pub mod render;
+pub mod speed;
 pub mod stats;
 pub mod storage;
 pub mod store;
