@@ -146,9 +146,10 @@ pub fn scan_cmd(mounts: &str, df: &str, out: &str, now: u64) -> Result<(), Strin
 }
 
 /// `GET /storage`: последний итог службы; служба ещё не сканировала — пустой список.
-pub fn get() -> crate::api::Response {
+pub fn get(config: &std::path::Path) -> crate::api::Response {
     let p = crate::manage::run_dir().join("storage.json");
-    let v: Value = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({ "at": null, "data": null, "usb": [] }));
+    let mut v: Value = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({ "at": null, "data": null, "usb": [] }));
+    v["webdav"] = crate::webdav::public(config);
     crate::api::Response { status: 200, body: json!({ "ok": true, "storage": v, "issues": [] }) }
 }
 

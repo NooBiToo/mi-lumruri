@@ -5,6 +5,7 @@ import Message from 'primevue/message'
 import { HardDrive, Package, Usb } from 'lucide-vue-next'
 import { manage, type ModuleInfo, type ModulesResponse, type StorageDrive, type StorageInfo } from '../api'
 import { notify } from '../store'
+import QWebDavCard from '../components/QWebDavCard.vue'
 import HistoryCard from '../components/HistoryCard.vue'
 import { t } from '../i18n'
 
@@ -46,11 +47,16 @@ function why(d: StorageDrive, m: ModuleInfo): string | null {
   return null
 }
 function pickDefault(m: ModuleInfo): string {
-  // по умолчанию — флешка с местом, иначе внутренняя память, если хватает
+  // Сохраняем текущий выбор. Для новых установок сначала предлагаем USB.
   const ok = drives.value.filter((d) => !why(d, m))
-  return (ok.find((d) => d !== info.value?.data) ?? ok[0])?.path ?? ''
+  return driveOf(m) || ok.find((d) => d !== info.value?.data)?.path || (info.value?.webdav ? 'webdav' : ok[0]?.path ?? '')
 }
-const chosen = (m: ModuleInfo) => target.value[m.name] ?? pickDefault(m)
+function chosen(m: ModuleInfo) {
+  const path = target.value[m.name] ?? pickDefault(m)
+  if (path && path === driveOf(m)) return path
+  if (path === 'webdav') return info.value?.webdav ? path : ''
+  return drives.value.some((d) => d.path === path && !why(d, m)) ? path : ''
+}
 const busy = computed(() => !!mods.value?.running)
 const opFor = (m: ModuleInfo) => (mods.value?.op && mods.value.op.name === m.name ? mods.value.op : null)
 async function install(m: ModuleInfo, path: string) {
@@ -62,6 +68,7 @@ async function install(m: ModuleInfo, path: string) {
 /** Накопитель установленного модуля — для обновления на то же место. */
 function driveOf(m: ModuleInfo): string {
   const p = m.installed?.path ?? ''
+  if (p === 'webdav') return info.value?.webdav ? p : ''
   const d = drives.value.find((x) => p === `${x.path}/modules/${m.name}` || p === `${x.path}/mi-lumruri-modules/${m.name}`)
   return d?.path ?? ''
 }
@@ -74,6 +81,7 @@ async function remove(m: ModuleInfo) {
   await load()
 }
 const stateText = (m: ModuleInfo) => {
+  if (m.installed?.path === 'webdav' && m.installed.state === 'missing') return t('Ожидает загрузки из WebDAV или GitHub')
   switch (m.installed?.state) {
     case 'ok': return t('Работает')
     case 'missing': return t('Накопитель не подключён — серверы модуля работают до перезагрузки роутера или не работают')
@@ -85,8 +93,10 @@ const stateText = (m: ModuleInfo) => {
 
 <template>
   <section class="sect" :aria-label="t('Модули')">
-    <p class="lead">{{ t('Модули добавляют пакету новые протоколы VPN (VLESS, Hysteria2, AmneziaWG и другие). Они большие, поэтому ставятся на флешку, подключённую к роутеру, или во внутреннюю память, если в ней хватает места.') }}</p>
+    <p class="lead">{{ t('Выберите накопитель для каждого модуля. После загрузки модули работают из оперативной памяти роутера.') }}</p>
     <Message v-if="failed" severity="warn" :closable="false">{{ t('Сведения о накопителях не загрузились. Обновите страницу.') }}</Message>
+
+    <QWebDavCard v-if="info" :settings="info.webdav ?? null" @saved="load" />
 
     <div v-for="m in mods?.modules ?? []" :key="m.name" class="card">
       <div class="card__head">
@@ -108,7 +118,7 @@ const stateText = (m: ModuleInfo) => {
           <span :class="['led', m.installed.state === 'ok' ? 'led--ok' : 'led--warn']" aria-hidden="true" />
           <span class="meta">{{ stateText(m) }}</span>
         </span>
-        <p class="meta num">{{ t('Версия {v}, лежит в {p}', { v: m.installed.version, p: m.installed.path }) }}</p>
+        <p class="meta num">{{ t('Версия {v}, лежит в {p}', { v: m.installed.version, p: m.installed.path === 'webdav' ? 'WebDAV' : m.installed.path }) }}</p>
         <p v-if="m.used_by.length" class="hint">{{ t('Используют серверы: {list}', { list: m.used_by.join(', ') }) }}</p>
         <div class="mod__actions">
           <Button v-if="m.installed.update && driveOf(m)" :label="t('Обновить до {v}', { v: m.version })" size="small" :disabled="busy" @click="install(m, driveOf(m))" />
@@ -119,17 +129,23 @@ const stateText = (m: ModuleInfo) => {
         <p v-if="m.used_by.length" class="hint">{{ t('Чтобы удалить модуль, сначала удалите его серверы на экране «Сервер».') }}</p>
       </template>
 
-      <template v-else>
+      <template v-if="!m.installed || info?.webdav || m.installed.path === 'webdav'">
         <fieldset class="mod__targets">
-          <legend class="field__label">{{ t('Куда поставить') }}</legend>
+          <legend class="field__label">{{ m.installed ? t('Накопитель модуля') : t('Куда поставить') }}</legend>
           <label v-for="d in drives" :key="d.path" :class="['mod__target', { 'mod__target--off': !!why(d, m) }]">
             <input type="radio" :name="`target-${m.name}`" :value="d.path" :checked="chosen(m) === d.path" :disabled="!!why(d, m)" @change="target[m.name] = d.path" />
             <span class="mod__target-name">{{ driveName(d) }}</span>
             <span class="meta num">{{ why(d, m) ?? t('свободно {free}', { free: size(d.free) }) }}</span>
           </label>
+          <label v-if="info?.webdav" class="mod__target">
+            <input type="radio" :name="`target-${m.name}`" value="webdav" :checked="chosen(m) === 'webdav'" @change="target[m.name] = 'webdav'" />
+            <span class="mod__target-name">WebDAV</span>
+            <span class="meta mod__url">{{ info.webdav.url }}</span>
+          </label>
         </fieldset>
-        <p v-if="!chosen(m)" class="hint">{{ t('Места не хватает ни на одном накопителе. Подключите флешку к USB-порту роутера.') }}</p>
-        <Button :label="t('Установить')" class="self-start" :disabled="busy || !chosen(m)" :loading="opFor(m)?.state === 'running'" @click="install(m, chosen(m))" />
+        <p v-if="!chosen(m)" class="hint">{{ t('Выберите доступный накопитель или настройте WebDAV.') }}</p>
+        <p v-if="m.installed && chosen(m) && chosen(m) !== driveOf(m)" class="hint">{{ t('Будет установлена версия {v}. Прежние файлы останутся на старом накопителе.', { v: m.version }) }}</p>
+        <Button v-if="!m.installed || chosen(m) !== driveOf(m)" :label="m.installed ? t('Сменить накопитель') : t('Установить')" class="self-start" :disabled="busy || !chosen(m)" :loading="opFor(m)?.state === 'running'" @click="install(m, chosen(m))" />
       </template>
     </div>
 
@@ -159,13 +175,14 @@ const stateText = (m: ModuleInfo) => {
             </div>
           </li>
         </ul>
-        <p v-if="!usb.length" class="hint">{{ t('Флешка не подключена. Вставьте её в USB-порт роутера — она появится здесь в течение минуты.') }}</p>
+        <p v-if="!usb.length && !info.webdav" class="hint">{{ t('Флешка не подключена. Вставьте её в USB-порт роутера — она появится здесь в течение минуты.') }}</p>
       </template>
     </div>
   </section>
 </template>
 
 <style scoped>
+.mod__url { overflow-wrap: anywhere; min-width: 0; }
 .drives { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
 .drive { display: flex; gap: 0.875rem; align-items: flex-start; }
 .drive__icon { flex: none; margin-top: 0.125rem; color: var(--muted); }

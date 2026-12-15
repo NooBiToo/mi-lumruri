@@ -29,4 +29,5 @@ pub mod store;
 pub mod subscription;
 pub mod tunnel;
 pub mod validate;
+pub mod webdav;
 pub mod zapret;

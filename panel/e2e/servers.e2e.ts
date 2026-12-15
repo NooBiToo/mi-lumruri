@@ -189,7 +189,7 @@ test('сервер VLESS по ссылке: сводка в настройках
   expect(consoleErrors).toEqual([])
 })
 
-test('«Модули»: установка на флешку ставит заявку службе', async ({ page }) => {
+test('«Модули»: установка на USB, переключение на WebDAV и выбор журнала', async ({ page }) => {
   await login(page)
   await nav(page, /Модули/).click()
   await expect(page.getByRole('heading', { name: /sing-box/ })).toBeVisible()
@@ -201,6 +201,37 @@ test('«Модули»: установка на флешку ставит зая
   const req = join(stand.opts.stateDir, 'run', 'module.request')
   await expect.poll(() => { try { return JSON.parse(readFileSync(req, 'utf8')) } catch { return null } }, { timeout: 10_000 })
     .toMatchObject({ action: 'install', name: 'sing-box', dir: '/mnt/usb-5f2a/mi-lumruri-modules/sing-box' })
+  rmSync(req)
+  await page.getByRole('button', { name: 'Подключить WebDAV' }).click()
+  await page.getByLabel('HTTPS-адрес папки').fill('http://invalid.test/dav')
+  await page.getByLabel('Логин WebDAV').fill('router')
+  await page.getByLabel('Пароль WebDAV').fill('test')
+  await page.getByRole('button', { name: 'Проверить и сохранить' }).click()
+  await expect(page.getByText(/Укажите HTTPS-адрес/)).toBeVisible()
+  expect(consoleErrors.splice(0)).toEqual([expect.stringMatching(/status of 422/)])
+  // Стенд моделирует готовый диск и завершённую установку на USB.
+  const dir = dirname(stand.opts.config)
+  const key = randomBytes(18).toString('hex')
+  writeFileSync(join(dir, 'webdav.json'), JSON.stringify({ url: 'https://nas.example.org/router', user: 'router', password: key }))
+  writeFileSync(join(dir, 'modules.json'), JSON.stringify({ modules: { 'sing-box': {
+    version: '1.14.4', installed: 1, path: '/mnt/usb-5f2a/mi-lumruri-modules/sing-box',
+  } } }))
+  const storage = page.waitForResponse((response) => response.url().endsWith('/storage'))
+  await page.reload()
+  await nav(page, /Модули/).click()
+  expect(await (await storage).text()).not.toContain(key)
+  await page.locator('input[name="target-sing-box"][value="webdav"]').check()
+  await page.getByRole('button', { name: 'Сменить накопитель' }).click()
+  await expect.poll(() => { try { return JSON.parse(readFileSync(req, 'utf8')) } catch { return null } })
+    .toMatchObject({ action: 'install', name: 'sing-box', dir: 'webdav' })
+  await page.locator('#hist-on').check({ force: true })
+  await page.locator('input[name="hist-target"][value="webdav"]').check()
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect.poll(() => config().history?.target).toBe('webdav')
+  await page.locator('#hist-on').uncheck({ force: true })
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect.poll(() => config().history).toBeFalsy()
+  for (const f of [req, join(dir, 'webdav.json'), join(dir, 'modules.json')]) rmSync(f, { force: true })
   expect(consoleErrors).toEqual([])
 })
 

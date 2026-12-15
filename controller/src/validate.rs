@@ -388,7 +388,7 @@ pub fn validate_config(c: &Config) -> Vec<Issue> {
         if !(1..=24).contains(&h.months) {
             issues.push(Issue::new("history.months", "bad_months", "срок журнала — от 1 до 24 месяцев"));
         }
-        if !h.target.starts_with('/') || h.target.len() > 256 || h.target.contains("..") || h.target.chars().any(|c| c.is_control() || c == '"' || c == '\\') {
+        if (h.target != crate::webdav::TARGET && !h.target.starts_with('/')) || h.target.len() > 256 || h.target.contains("..") || h.target.chars().any(|c| c.is_control() || c == '"' || c == '\\') {
             issues.push(Issue::new("history.target", "bad_target", "накопитель журнала — абсолютный путь"));
         }
     }

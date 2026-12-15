@@ -146,7 +146,7 @@ fn queue(req: Value) -> Response {
 }
 
 /// `POST /modules/install`: накопитель — из сведений службы, с записью и местом.
-pub fn install(body: &[u8]) -> Response {
+pub fn install(body: &[u8], config: &Path) -> Response {
     let q: InstallReq = match serde_json::from_slice(body) {
         Ok(q) => q,
         Err(e) => return Response::error(400, "bad_request", format!("запрос не разобран: {e}")),
@@ -156,6 +156,12 @@ pub fn install(body: &[u8]) -> Response {
     let Some(m) = cat.modules.iter().find(|m| m.name == q.name && name_ok(&m.name)) else {
         return Response::error(404, "unknown_module", format!("модуля «{}» нет в каталоге", q.name));
     };
+    if q.target == crate::webdav::TARGET {
+        if !crate::webdav::configured(config) {
+            return Response::error(422, "unknown_target", "Сначала настройте WebDAV");
+        }
+        return queue(json!({ "action": "install", "name": m.name, "dir": crate::webdav::TARGET, "requested_unix": crate::auth::now() }));
+    }
     let storage: Value = std::fs::read(run.join("storage.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let data_path = storage["data"]["path"].as_str().unwrap_or_default().to_string();
     let drive = std::iter::once(&storage["data"]).chain(storage["usb"].as_array().into_iter().flatten()).find(|d| d["path"].as_str() == Some(q.target.as_str()));
@@ -191,14 +197,14 @@ pub fn remove(body: &[u8], config_path: &str) -> Response {
     queue(json!({ "action": "remove", "name": q.name, "requested_unix": crate::auth::now() }))
 }
 
-/// CLI службы: `module-info <каталог> <имя>` — «ассет sha256 версия байт_tar»; `module-list <установленные>` — строки
+/// CLI службы: `module-info <каталог> <имя>` — «ассет sha256 версия байт_tar байт_RAM»; `module-list <установленные>` — строки
 /// «имя версия каталог»; `module-record <установленные> set <имя> <версия> <каталог>` | `del <имя>`.
 pub fn cli(args: &[&str], now: u64) -> Result<String, String> {
     match args {
         ["module-info", cat, name] => {
             let c = load_catalog(Path::new(cat));
             let m = c.modules.iter().find(|m| m.name == *name).ok_or(format!("модуля «{name}» нет в каталоге"))?;
-            Ok(format!("{} {} {} {}\n", m.asset, m.tar_sha256, m.version, m.tar_bytes))
+            Ok(format!("{} {} {} {} {}\n", m.asset, m.tar_sha256, m.version, m.tar_bytes, m.unpacked_bytes))
         }
         ["module-list", inst] => Ok(load_installed(Path::new(inst)).modules.iter().map(|(n, i)| format!("{n} {} {}\n", i.version, i.path)).collect()),
         ["module-record", inst, "set", name, version, dir] => {
@@ -239,7 +245,7 @@ mod tests {
         assert_eq!(cli(&["module-list", fs], 0).unwrap(), "");
         let cat = d.join("cat.json");
         std::fs::write(&cat, r#"{"modules":[{"name":"sing-box","version":"1.14.4","title":"sing-box","protocols":["VLESS"],"kinds":["vless","hysteria2"],"asset":"mitt-mod-sing-box-1.14.4.tar","tar_sha256":"ab","tar_bytes":10,"unpacked_bytes":20}]}"#).unwrap();
-        assert_eq!(cli(&["module-info", cat.to_str().unwrap(), "sing-box"], 0).unwrap(), "mitt-mod-sing-box-1.14.4.tar ab 1.14.4 10\n");
+        assert_eq!(cli(&["module-info", cat.to_str().unwrap(), "sing-box"], 0).unwrap(), "mitt-mod-sing-box-1.14.4.tar ab 1.14.4 10 20\n");
         let _ = std::fs::remove_dir_all(d);
     }
 }

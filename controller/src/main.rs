@@ -107,6 +107,10 @@ pub fn main() -> ExitCode {
             Err(m) => { eprintln!("{m}"); ExitCode::from(2) }
         },
         // модули: каталог и установленные (служба, mitt-module.sh)
+        ["webdav", ..] => match mi_tt::webdav::cli(&a) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(m) => { eprintln!("{m}"); ExitCode::from(2) }
+        },
         ["module-info" | "module-list" | "module-record", ..] => match mi_tt::modules::cli(&a, auth::now()) {
             Ok(t) => { print!("{t}"); ExitCode::SUCCESS }
             Err(m) => { eprintln!("{m}"); ExitCode::from(2) }

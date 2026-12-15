@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// «Модули» → журнал трафика: итоги по дням за 1–24 месяца на флешке или во внутренней памяти — для динамики в
+// «Модули» → журнал трафика: итоги по дням за 1–24 месяца на USB, WebDAV или во внутренней памяти — для динамики в
 // «Трафике» на «Обзоре». Запись — config.history (служба пишет файл при каждом показании статистики).
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
@@ -23,10 +23,11 @@ const nameOf = (d: StorageDrive) => (d === props.storage?.data ? t('Внутре
 const need = computed(() => months.value * 31 * 1536)
 const okDrive = (d: StorageDrive) => d.writable && d.free > need.value + 1024 * 1024
 // по умолчанию — флешка
-watch(drives, (ds) => { if (!target.value) target.value = ds.find((d) => okDrive(d))?.path ?? '' }, { immediate: true })
+watch(drives, (ds) => { if (!target.value) target.value = ds.find((d) => okDrive(d))?.path ?? (props.storage?.webdav ? 'webdav' : '') }, { immediate: true })
 const sizeText = computed(() => (need.value < 1024 * 1024 ? t('≈ {n} КБ', { n: Math.round(need.value / 1024) }) : t('≈ {n} МБ', { n: (need.value / 1024 / 1024).toFixed(1) })))
 const dirty = computed(() => (on.value ? !cur.value || cur.value.months !== months.value || cur.value.target !== target.value : !!cur.value))
-const missing = computed(() => !!cur.value && !drives.value.some((d) => d.path === cur.value!.target))
+const isAvailable = computed(() => target.value === 'webdav' ? !!props.storage?.webdav : drives.value.some((d) => d.path === target.value && okDrive(d)))
+const missing = computed(() => !!cur.value && !isAvailable.value)
 const busy = ref(false)
 async function apply() {
   if (!config.value) return
@@ -64,10 +65,20 @@ async function apply() {
           <span class="mod__target-name">{{ nameOf(d) }}</span>
           <span class="meta num">{{ d.path }}</span>
         </label>
+        <label v-if="storage?.webdav" class="mod__target">
+          <input v-model="target" type="radio" name="hist-target" value="webdav" />
+          <span class="mod__target-name">WebDAV</span>
+          <span class="meta" style="overflow-wrap: anywhere">{{ storage.webdav.url }}</span>
+        </label>
       </fieldset>
+      <p v-if="target === 'webdav'" class="hint">{{ t('Синхронизация каждые 5 минут. До отправки данные хранятся в RAM и теряются при перезагрузке.') }}</p>
+      <p v-if="cur?.target === 'webdav' && storage?.webdav?.sync" class="hint" role="status">
+        {{ storage.webdav.sync.error || t('Журнал синхронизирован {time}', { time: new Date(storage.webdav.sync.at * 1000).toLocaleString() }) }}
+      </p>
+      <p v-if="cur && cur.target !== target" class="hint">{{ t('Старый журнал останется на прежнем накопителе.') }}</p>
       <p v-if="missing" class="hint">{{ t('Накопитель журнала сейчас не подключён: пока его нет, дни в журнал не записываются.') }}</p>
     </template>
-    <Button :label="t('Сохранить')" class="self-start" :disabled="!dirty || busy || (on && !target)" :loading="busy" @click="apply" />
+    <Button :label="t('Сохранить')" class="self-start" :disabled="!dirty || busy || (on && !isAvailable)" :loading="busy" @click="apply" />
   </div>
 </template>
 

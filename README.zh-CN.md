@@ -2,7 +2,7 @@
 
 [Русский](README.md) · [English](README.en.md) · **简体中文**
 
-为原厂固件的小米 BE7000 提供分流 VPN 和 DPI 绕过。粘贴服务器链接，然后勾选服务：YouTube、Instagram 和 ChatGPT 走 VPN，Discord 直连并通过 Zapret 绕过封锁，其他网站照常访问。内置 [TrustTunnel](https://github.com/TrustTunnel)；VLESS、Hysteria2、Trojan、Shadowsocks 和 AmneziaWG 以 U 盘上的模块提供。多个服务器可同时运行。
+为原厂固件的小米 BE7000 提供分流 VPN 和 DPI 绕过。粘贴服务器链接，然后勾选服务：YouTube、Instagram 和 ChatGPT 走 VPN，Discord 直连并通过 Zapret 绕过封锁，其他网站照常访问。内置 [TrustTunnel](https://github.com/TrustTunnel)；VLESS、Hysteria2、Trojan、Shadowsocks 和 AmneziaWG 通过 U 盘、WebDAV 或内部存储中的模块提供。多个服务器可同时运行。
 
 ![「概览」：路由器状态卡片、带通道速度的路由卡片，以及按小时和按设备的当日流量](docs/img/overview.png)
 
@@ -31,8 +31,8 @@ python install.py 192.168.31.1
 | **Zapret** | 内置 zapret2 的 nfqws2 和现成策略，开箱即用。「选择方式」在路由器上测试策略，仅当效果优于不使用 Zapret 时才应用最佳策略。也可手动选择方式，YouTube 可单独设置。支持定期自动检查方式。 |
 | **设备** | 全部家庭设备或仅所选设备。名称：您设置的名称、设备在网络中广播的名称（iPhone、Chromecast、电视、音箱）、DHCP 名称或按 MAC 识别的厂商。「隐藏 MAC」标记，详情中显示连接方式和流量。单个设备可设为「全部互联网」走 VPN 并使用自己的服务器。 |
 | **DNS** | 为其他网站提供安全 DNS（DoH 或 DoT）：Cloudflare、Google、AdGuard、NextDNS、Quad9 或自定义服务器。走 VPN 的网站使用隧道内的 DNS，可选加密。自定义 DNS 记录：域名及其所有子域名指向家庭网络中的地址。广告拦截：HaGeZi Light、Normal 或自定义列表。 |
-| **概览** | 「当前」卡片每 5 秒刷新：互联网和 VPN 速度及图表、到服务器的延迟、各核心处理器负载、内存、每个传感器的温度。路由卡片显示测速得到的通道速度和当前流量。按小时和按设备统计一天和一周的流量；启用 U 盘上的日志后，还可查看月、3 个月和年（日志保留 1–24 个月）。可从路由器测速和测延迟。 |
-| **模块** | 大型程序安装到 U 盘，空间足够时也可安装到内部存储：sing-box、AmneziaWG 以及 **Telegram 经 WebSocket**——无需 VPN 服务器、无需在应用中设置代理，经网页版入口连接 Telegram；WebSocket 不可用时可选经 VPN 或直连。路由器从 GitHub 下载模块并校验 SHA-256 和签名。「存储设备」卡片显示内部存储和 U 盘；U 盘被拔出时会收到通知，重新插入后模块会自动启动。 |
+| **概览** | 「当前」卡片每 5 秒刷新：互联网和 VPN 速度及图表、到服务器的延迟、各核心处理器负载、内存、每个传感器的温度。路由卡片显示测速得到的通道速度和当前流量。按小时和按设备统计一天和一周的流量；启用日志后，还可查看月、3 个月和年（日志保留 1–24 个月）。可从路由器测速和测延迟。 |
+| **模块** | 大型程序安装到 U 盘或 WebDAV，空间足够时也可安装到内部存储：sing-box、AmneziaWG 以及 **Telegram 经 WebSocket**——无需 VPN 服务器、无需在应用中设置代理，经网页版入口连接 Telegram；WebSocket 不可用时可选经 VPN 或直连。路由器从 WebDAV 或 GitHub 下载模块并校验 SHA-256 和签名。「存储设备」卡片显示内部存储和 U 盘；U 盘被拔出时会收到通知，重新插入后模块会自动启动。 |
 | **通知** | Telegram：隧道断开或恢复、看门狗重启了客户端、切换到备用服务器、有新版本、更新已安装或已回滚、订阅更新失败、路由器启动。没有网络时消息在队列中等待。 |
 | **诊断** | 一键检查：服务、自启动、固件、与服务器的连接和客户端版本、经隧道访问互联网、隧道看门狗、路由、DNS、Zapret 以及反复崩溃的程序。单个网站检查：走哪条路径、能否打开。一键获取日志和报告，重启服务。 |
 | **更新** | 在面板中更新：路由器从 GitHub 下载新版本，校验 SHA-256 和签名后安装，并在 5 分钟内确认一切正常；否则自动回滚到之前的版本。每天或每周检查新版本。设置可备份到文件，服务器密码可选，并用备份密码加密。 |
@@ -74,7 +74,7 @@ python install.py 192.168.31.1
 - 列表中的网站只按 IPv4 匹配：设置了 VPN 或 Zapret 规则的设备无法对外使用 IPv6。例外是开启「IPv6 走 VPN」时全部流量走 VPN 的设备：它们的 IPv6 经隧道传输，需要 VPN 服务器支持 IPv6。预设 DNS 服务器带有 IPv6 地址，但仅作为备用路径。
 - 网站按 DNS 识别：设备必须使用路由器作为 DNS 服务器。浏览器中的「安全 DNS」（DoH）会绕过列表。
 - 同时使用多个服务器会占用 UU 插件（游戏加速器）的标记位；如果 UU 已启用，则占用备用 WAN 的标记位。两者都启用时只有一个服务器工作。备用服务器替代主服务器启用，切换最多需要 2 分钟。
-- VLESS、Hysteria2、Trojan 和 Shadowsocks 服务器通过 U 盘或内部存储中的 sing-box 模块工作；AmneziaWG 服务器通过 amneziawg 模块工作。
+- VLESS、Hysteria2、Trojan 和 Shadowsocks 服务器通过 U 盘、WebDAV 或内部存储中的 sing-box 模块工作；AmneziaWG 服务器通过 amneziawg 模块工作。
 - DoT 并非处处可用：许多运营商封锁了 853 端口。
 
 完整列表见[指南](docs/guide.zh-CN.md#限制)。

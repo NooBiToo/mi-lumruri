@@ -296,7 +296,9 @@ export interface NotifySet { telegram_token?: string; chat_id?: string; events?:
 /** Статистика трафика (controller/src/stats.rs): байты; devices — по MAC (или IP без аренды), имя из настроек или аренды. */
 /** Накопитель (GET /storage): байты; vendor/model — из sysfs, если есть. */
 export interface StorageDrive { path: string; device: string; fs: string; total: number; free: number; writable: boolean; exec: boolean; vendor?: string; model?: string }
-export interface StorageInfo { at: number | null; data: StorageDrive | null; usb: StorageDrive[] }
+export interface WebDavSettings { url: string; ip: string; user: string }
+export interface WebDavInfo extends WebDavSettings { sync: { at: number; error: string | null } | null }
+export interface StorageInfo { webdav?: WebDavInfo | null; at: number | null; data: StorageDrive | null; usb: StorageDrive[] }
 export interface StorageResponse { ok: boolean; issues: Issue[]; error?: ApiError; storage: StorageInfo }
 
 /** Модуль (GET /modules): каталог пакета и установленная копия. */
@@ -388,6 +390,7 @@ export const manage = {
   notifyState: () => call<NotifyResponse>('/notify'),
   stats: () => call<StatsResponse>('/stats'),
   storage: () => call<StorageResponse>('/storage'),
+  saveWebDav: (settings: (WebDavSettings & { password: string }) | null) => call<ManageResponse>('/storage/webdav', json(settings)),
   health: () => call<HealthResponse>('/health'),
   modules: () => call<ModulesResponse>('/modules'),
   installModule: (name: string, target: string) => call<ManageResponse>('/modules/install', json({ name, target })),

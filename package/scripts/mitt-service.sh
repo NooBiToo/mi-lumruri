@@ -164,6 +164,7 @@ while [ -f "$STATE/service.wanted" ]; do
   if [ -f "$STATE/diag.request" ] && ! pid_alive diag; then
     mv -f "$STATE/diag.request" "$STATE/diag.request.run"; start_bg diag sh "$SCR/mitt-diag.sh"
   fi
+  webdav_restore
   # установка и удаление модуля — в фоне, одно одновременно (итог в $STATE/module.json)
   if [ -f "$STATE/module.request" ] && ! pid_alive module; then
     mv -f "$STATE/module.request" "$STATE/module.request.run"; start_bg module sh "$SCR/mitt-module.sh"

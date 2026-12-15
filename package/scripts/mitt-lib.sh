@@ -204,7 +204,9 @@ modules_prepare() {
   while read -r name ver dir; do
     [ -n "$name" ] || continue
     s=ok
-    if [ ! -f "$R$dir/manifest.json" ]; then
+    if [ "$dir" = webdav ]; then
+      [ -x "$(module_bin "$name")" ] && [ "$(cat "$RUN/mod/$name/.ver" 2>/dev/null)" = "$ver webdav" ] || s=missing
+    elif [ ! -f "$R$dir/manifest.json" ]; then
       s=missing
     elif [ "$(cat "$RUN/mod/$name/.ver" 2>/dev/null)" != "$ver $dir" ]; then
       rm -rf "$RUN/mod/$name.new"; mkdir -p "$RUN/mod/$name.new"
@@ -221,6 +223,22 @@ modules_prepare() {
   done <"$STATE/modules.list"
   echo "$st}" >"$STATE/modules-state.json"
 }
+# Холодный старт без ожидания сети. Один фоновый установщик, приоритет у заявок панели.
+webdav_restore() {
+  local now name ver dir last
+  if [ -f "$ETC/webdav.json" ] && [ -s "$STATE/modules.list" ] && [ ! -f "$STATE/module.request" ] && ! pid_alive module; then
+    now=$(date +%s)
+    while read -r name ver dir; do
+      [ "$dir" = webdav ] && [ ! -x "$(module_bin "$name")" ] || continue
+      last="$(cat "$STATE/dav-$name.last" 2>/dev/null || echo 0)"
+      [ $((now - last)) -ge 60 ] || [ "$now" -lt "$last" ] || continue
+      echo "$now" >"$STATE/dav-$name.last"
+      printf '{"action":"restore","name":"%s","dir":"webdav"}\n' "$name" >"$STATE/module.request.run"
+      start_bg module sh "$SCR/mitt-module.sh"
+      break
+    done <"$STATE/modules.list"
+  fi
+}
 # Слежение за накопителем модуля (раз в MITT_MODULE_WATCH, 30 с): пропал — одно уведомление (запущенные серверы
 # работают из RAM до перезагрузки); вернулся — уведомление, а если программы в RAM нет — распаковка и применение.
 modules_watch() {
@@ -231,6 +249,7 @@ modules_watch() {
   echo "$now" >"$STATE/modules-watch.last"
   while read -r name ver dir; do
     [ -n "$name" ] || continue
+    [ "$dir" != webdav ] || continue
     used=""; tunnels_list | awk -v e="$name" '$4 == e { f = 1 } END { exit !f }' && used=1
     if [ -f "$R$dir/manifest.json" ]; then
       [ -f "$STATE/mod-$name.missing" ] || continue
@@ -463,6 +482,9 @@ stats_sample() {
     MI_TT_LEASES="$LEASES" "$BIN/mi-tt-ctl" stats-sample "$STATE/stats.json" "$(tun_bytes)" "$( [ -n "$w" ] && if_bytes "$w" || echo -)" 2>>"$LOG/service.log"
   fi
   rm -f "$STATE/trafficd.json"
+  if [ "$hf" = /tmp/mi-lumruri/run/webdav-days.json ] && ! pid_alive webdav-sync; then
+    start_bg webdav-sync "$BIN/mi-tt-ctl" webdav "$ETC/webdav.json" history "$STATE" "$hm"
+  fi
   # раз в час — копия в /data
   if [ $((now / 3600)) != "$(cat "$STATE/stats.saved" 2>/dev/null)" ] && [ -f "$STATE/stats.json" ]; then
     cp -f "$STATE/stats.json" "$ETC/stats.json.t" 2>/dev/null && mv -f "$ETC/stats.json.t" "$ETC/stats.json" && echo $((now / 3600)) >"$STATE/stats.saved"

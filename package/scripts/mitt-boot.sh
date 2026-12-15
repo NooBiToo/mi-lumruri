@@ -34,7 +34,7 @@ case "${1:-auto}" in
     fi
     # mihomo и dnscrypt — движки версий до 0.2: при обновлении их останавливает уже новый загрузчик
     for f in "$STATE"/trusttunnel?*.pid "$STATE"/singbox*.pid "$STATE"/awg*.pid; do [ -e "$f" ] || continue; n="$(basename "$f" .pid)"; rm -f "$STATE/$n.wanted"; pid_stop "$n"; done
-    for n in service trusttunnel nfqws2 dnsproxy dnstunnel mihomo dnscrypt nginx uhttpd zapret-test zapret-nfqws lists-update adblock-update diag update sub notify speed speed-worker bench names module; do rm -f "$STATE/$n.wanted"; pid_stop "$n"; done
+    for n in service trusttunnel nfqws2 dnsproxy dnstunnel mihomo dnscrypt nginx uhttpd zapret-test zapret-nfqws lists-update adblock-update diag update sub notify speed speed-worker bench names module webdav-sync; do rm -f "$STATE/$n.wanted"; pid_stop "$n"; done
     rm -f "$STATE/bench-client.toml" "$STATE/speed.request.run"
     [ -x "$BIN/mi-tt-ctl" ] && zt_recover
     [ -x "$BIN/mi-tt-admin" ] && adm revert --state-dir "$RUN/admin" >"$STATE/revert.json" 2>&1

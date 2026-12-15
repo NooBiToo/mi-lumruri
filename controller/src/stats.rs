@@ -224,7 +224,12 @@ pub fn get(config_path: &str) -> Response {
     devices.sort_by(|a, b| b["week"].as_u64().cmp(&a["week"].as_u64()));
     // журнал по дням, если включён: итоги по дням и по устройствам за 30, 90 и 365 дней
     let history = cfg.as_ref().and_then(|c| c.history.as_ref()).map(|h| {
-        let j = crate::history::load(std::path::Path::new(&crate::history::file_for(&h.target)));
+        let j = if h.target == crate::webdav::TARGET {
+            let run = crate::manage::run_dir();
+            crate::webdav::combined(crate::history::load(&run.join("webdav-base.json")), crate::history::load(&run.join("webdav-days.json")), h.months, now)
+        } else {
+            crate::history::load(std::path::Path::new(&crate::history::file_for(&h.target)))
+        };
         let (days, dev) = crate::history::view(&j, now);
         let mut devs: Vec<Value> = dev.iter().map(|(k, v)| {
             let vendor = extra.oui.get(k.get(0..8).unwrap_or("")).map(|(x, _)| x.clone()).filter(|x| !x.is_empty());

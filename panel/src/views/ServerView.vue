@@ -415,7 +415,7 @@ const nothingSelected = computed(() => !!simple.value && simple.value.mode === '
         <template v-if="isProxy">
           <Message v-if="moduleMissing" severity="warn" :closable="false">
             <div class="next">
-              <span>{{ moduleFor?.installed ? t('Модуль sing-box сейчас недоступен (флешка не подключена?) — сервер не работает.') : t('Для серверов {p} нужен модуль sing-box. Установите его на странице «Модули» — без него сервер сохранится, но работать не будет.', { p: protoLabel }) }}</span>
+              <span>{{ moduleFor?.installed ? t('Модуль sing-box недоступен. Проверьте накопитель на странице «Модули».') : t('Для серверов {p} нужен модуль sing-box. Установите его на странице «Модули» — без него сервер сохранится, но работать не будет.', { p: protoLabel }) }}</span>
               <Button :label="t('Открыть «Модули»')" size="small" @click="emit('navigate', 'modules')" />
             </div>
           </Message>

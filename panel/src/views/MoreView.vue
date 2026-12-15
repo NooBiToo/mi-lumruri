@@ -215,7 +215,7 @@ useAutosave({
         <ChevronRight :size="18" class="more-link__icon" aria-hidden="true" />
       </button>
       <button type="button" class="setrow more-link" @click="emit('navigate', 'modules')">
-        <span class="setrow__text"><span class="setrow__title">{{ t('Модули') }}</span><span class="setrow__desc">{{ t('Новые протоколы VPN и флешка для них') }}</span></span>
+        <span class="setrow__text"><span class="setrow__title">{{ t('Модули') }}</span><span class="setrow__desc">{{ t('Протоколы VPN, USB и WebDAV') }}</span></span>
         <ChevronRight :size="18" class="more-link__icon" aria-hidden="true" />
       </button>
       <button type="button" class="setrow more-link" @click="emit('navigate', 'diag')">

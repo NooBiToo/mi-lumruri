@@ -24,6 +24,7 @@ const MAX_DEVICES: usize = 256;
 
 /// Файл журнала для накопителя `target` (путь из GET /storage): внутренняя память — путь пакета на /data.
 pub fn file_for(target: &str) -> String {
+    if target == crate::webdav::TARGET { return crate::webdav::DELTA.into(); }
     let t = target.trim_end_matches('/');
     if t.starts_with("/data") { format!("{t}/history/traffic-days.json") } else { format!("{t}/mi-lumruri-history/traffic-days.json") }
 }

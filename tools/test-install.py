@@ -45,7 +45,7 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue(all("HostKeyAlgorithms=+ssh-rsa" in command for command in commands))
 
     def test_stable_release_works_offline(self):
-        stable = self.package.rename(self.package.parent / "mi-lumruri-0.18.0.tar")
+        stable = self.package.rename(self.package.parent / "mi-lumruri-0.19.0.tar")
         (stable.parent / "SHA256SUMS").write_text(f"{self.digest}  {stable.name}\n")
         with patch.object(installer, "__file__", str(stable.parent / "install.py")), \
              patch.object(sys, "argv", ["install.py"]), patch.object(installer, "download") as download, \
