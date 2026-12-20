@@ -151,8 +151,9 @@ mw = text("mangle.wan.txt")
 check("Zapret («напрямую с Zapret» по умолчанию): mi-tt-admin применил цепочки I, Q, Z и P без конфликтов, сверка с ядром — verified",
       aw.get("ok") is True and aw.get("verified") is True and sorted(k[5] for k in qpz) == ["I", "P", "Q", "Z"],
       [aw.get("ok"), aw.get("verified"), sorted(qpz)])
-check("iptables -S цепочек I, Q, Z и P совпадает с планом построчно (без учёта регистра MAC); Z — из FORWARD, P — из OUTPUT",
+check("iptables -S цепочек I, Q, Z и P совпадает с планом построчно (без учёта регистра MAC); I — из INPUT, Z — из FORWARD, P — из OUTPUT",
       qpz and all(live.get(k) == v for k, v in qpz.items())
+      and any(l.startswith("-A INPUT") and "-j MITT_I" in l for l in mw.splitlines())
       and any(l.startswith("-A FORWARD") and "-j MITT_Z" in l for l in mw.splitlines()) and any(l.startswith("-A OUTPUT") and "-j MITT_P" in l for l in mw.splitlines()),
       {k: (v, live.get(k)) for k, v in qpz.items() if live.get(k) != v} or "совпадает")
 dr = text("nfqws2-dry-run.out")
@@ -174,6 +175,13 @@ def nfq(txt):
     return r
 
 
+replies = {
+    row.split()[3]: int(row.split()[0])
+    for row in text("mangle-counters.wan.txt").splitlines()
+    if "connmark match" in row and "direction reply NFQUEUE num 200 " in row
+}
+check("первые ответы TCP и UDP по отмеченным соединениям попадают в очередь 200",
+      all(replies.get(proto, 0) > 0 for proto in ("tcp", "udp")), replies)
 q = nfq(text("nfqueue.wan.txt"))
 udp = js("zapret-udp.json")
 check("трафик телефона к порту 443 (TCP и UDP) идёт через очередь 200 (nfqws2 привязан, пакеты прошли) и доходит до сервера",

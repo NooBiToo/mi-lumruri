@@ -14,6 +14,9 @@ nsx() { local n="$1"; shift; nsenter --net="/run/netns/$n" -- "$@"; }
 now() { "${PY[@]}" -c 'import time;print(round(time.time(),3))'; }
 
 mount -t tmpfs tmpfs /run || die "tmpfs /run"
+cp "$Q" "$W/qemu-aarch64" || die "qemu"
+Q="$W/qemu-aarch64"
+chmod +x "$Q"
 # --- программы «роутера»: апплеты BusyBox стока, uci/nginx/uhttpd/openssl стока (qemu), ip, iptables и ipset хоста
 SB="$W/stockbin"; mkdir -p "$SB"
 for a in sh ash cat cp mv ln rm rmdir mkdir chmod readlink sed awk grep head tail wc tr cut sort cmp df uname date sleep kill sync basename dirname unxz xzcat zcat gzip tar mktemp touch printf echo test expr id ls md5sum cksum pwd logger; do
@@ -43,8 +46,8 @@ for t in iptables iptables-save; do printf '#!/bin/sh\nexport LD_LIBRARY_PATH=%s
 for t in ip6tables ip6tables-save; do printf '#!/bin/sh\nexport LD_LIBRARY_PATH=%s XTABLES_LIBDIR=%s\nexec %s %s "$@"\n' "$L" "$XT" "$IPTD/usr/sbin/xtables-nft-multi" "$t" >"$NFBIN/$t"; done
 ISD="$ROOT/.tools/lab/ipset/root"
 printf '#!/bin/sh\nexport LD_LIBRARY_PATH=%s\nexec %s "$@"\n' "$ISD/usr/lib/x86_64-linux-gnu" "$ISD/usr/sbin/ipset" >"$NFBIN/ipset"
-ln -sf "$(command -v ip)" "$NFBIN/ip"
 chmod +x "$SB"/* "$NFBIN"/*
+ln -sf "$(command -v ip)" "$NFBIN/ip"
 LB="$W/labbin"; mkdir -p "$LB"
 for n in mi-tt-ctl mi-tt-admin mi-tt-dns; do printf '#!/bin/sh\nexec %s "$0.arm64" "$@"\n' "$Q" >"$LB/$n"; done
 # nfqws2 — x86_64 той же версии zapret2, что aarch64 в пакете (очередь NFQUEUE под qemu-user не проверяется); файл лежит
@@ -250,7 +253,7 @@ nsx tv "${PY[@]}" "$ROOT/tools/lab/dnsq.py" 10.10.1.1 ok.lab.test A >"$OUT/dns-t
 # 3) перезагрузка firewall: fw3 снимает цепочки — include вызывает mitt-boot.sh, правила восстанавливаются
 phase fw_reload
 for t in filter mangle; do
-  ipt -t "$t" -S | awk '/^-A (FORWARD|PREROUTING|OUTPUT) .*-j MITT_/ {sub(/^-A /,""); print}' | while read -r spec; do ipt -t "$t" -D $spec; done
+  ipt -t "$t" -S | awk '/^-A (FORWARD|PREROUTING|OUTPUT|INPUT) .*-j MITT_/ {sub(/^-A /,""); print}' | while read -r spec; do ipt -t "$t" -D $spec; done
   for c in $(ipt -t "$t" -S | awk '/^-N MITT_/ {print $2}'); do ipt -t "$t" -F "$c"; done
   for c in $(ipt -t "$t" -S | awk '/^-N MITT_/ {print $2}'); do ipt -t "$t" -X "$c"; done
 done
