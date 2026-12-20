@@ -294,6 +294,8 @@ fn render_cmd(cfg: &str, secrets: &str, out: &str) -> Response {
                     .map(|a| a.join("\n") + "\n"), false))
                 // второй mi-tt-dns — для доменов туннеля; нужен, только когда туннель есть и в него идут домены
                 .and_then(|_| opt("dns-tunnel.args", tunnel_dns_args(&config, &r).map(|a| a.join("\n") + "\n"), false))
+                .and_then(|_| opt("zapret-ecm-delay", config.zapret.as_ref().and_then(|z| z.acceleration)
+                    .map(|a| format!("{}\n", a.packets())), false))
                 .and_then(|_| opt("zapret-watch", Some(render::fallback_services(&config).join("\n") + "\n"), false))
                 .and_then(|_| opt("schedule", Some(config.schedule.unwrap_or_default().file()), false))
                 // журнал трафика: файл и срок для службы (stats_sample); нет файла — журнал выключен

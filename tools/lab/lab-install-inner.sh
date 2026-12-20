@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Этап 12: установщик на штатном BusyBox ash 1.25.1 (ARM64 из образа RC06 1.1.38 под qemu-user) в эмулированной
+# Этап 12: установщик на штатном BusyBox ash 1.25.1 (ARM64 из образа RC06 под qemu-user) в эмулированной
 # файловой системе роутера (MITT_ROOT). uci, openssl, unxz, df, uname — программы и апплеты прошивки.
 # Выполняется в одноразовом user+mount namespace (см. run-lab-install.sh): сеть и файлы хоста не меняются.
 set -uo pipefail
 : "${ROOT:?}" "${W:?}" "${OUT:?}" "${PKGS:?}"
-F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
+source "$ROOT/tools/fw/stock.sh"
+F="$FW_ROOT"; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 log() { printf '[install] %s\n' "$*" | tee -a "$OUT/lab.log"; }
 
 # апплеты BusyBox и программы стока через qemu-user
 SB="$W/stockbin"; mkdir -p "$SB"
 for a in sh ash cat cp mv ln rm mkdir chmod readlink sed awk grep head tail wc tr cut sort cmp df uname date sleep kill sync basename dirname unxz xzcat mktemp touch printf echo test expr id ls md5sum cksum; do
-  # только апплеты, которые действительно есть в образе 1.1.38: недостающий — ошибка «not found» в сценарии, как на роутере
+  # только апплеты, которые действительно есть в образе RC06: недостающий — ошибка «not found» в сценарии, как на роутере
   if [ -e "$F/bin/$a" ] || [ -e "$F/sbin/$a" ] || [ -e "$F/usr/bin/$a" ] || [ -e "$F/usr/sbin/$a" ]; then
   printf '#!/bin/sh\nexec %s -L %s %s/bin/busybox %s "$@"\n' "$Q" "$F" "$F" "$a" >"$SB/$a"
   else echo "$a" >>"$OUT/stock-missing-applets.txt"; fi

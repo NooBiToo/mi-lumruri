@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	_ "embed"
+	"fmt"
 	"net"
 	"os"
 	"strconv"
@@ -19,6 +20,15 @@ import (
 var googleRoots []byte
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "discord-api" || os.Args[1] == "discord-gateway") {
+		start := time.Now()
+		if err := discord(os.Args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(time.Since(start).Milliseconds())
+		return
+	}
 	if len(os.Args) != 2 || (os.Args[1] != "www.youtube.com" && os.Args[1] != "youtubei.googleapis.com") {
 		os.Exit(2)
 	}
@@ -27,7 +37,7 @@ func main() {
 	if !roots.AppendCertsFromPEM(googleRoots) {
 		os.Exit(2)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
 	if err != nil || len(ips) == 0 {

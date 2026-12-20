@@ -842,6 +842,7 @@ pub fn handle(method: &str, path: &str, body: Option<&[u8]>, config_path: &str) 
             let cat = read("zapret-catalog.txt");
             Response { status: 200, body: json!({ "ok": true, "test": st,
                 "fallback": vpn.split_whitespace().filter(|s| matches!(*s, "youtube" | "discord")).collect::<Vec<_>>(),
+                "acceleration": read("ecm-status").trim(),
                 "catalog": cat.trim(), "requested": run_dir().join("zapret-test.request").exists(), "issues": [] }) }
         }
         ("POST", "/zapret/test") => match parse_json::<ZapretTest>(b, "") {

@@ -4,7 +4,7 @@
 
 This guide covers Mi Lumruri version 0.16.2. Package files are named `mi-lumruri-*.tar`, and on the router the package lives in `/data/mi-lumruri` and `/tmp/mi-lumruri`. Before 0.5.0 the project was called mi-trusttunnel: installing 0.5.0 over an earlier version moves `/data/mi-trusttunnel` to `/data/mi-lumruri` with all settings and leaves a link in the old place. Next to the main package the release carries a copy named `mi-trusttunnel-*.tar`, which the panel updater of version 0.4 looks for.
 
-You need a BE7000 (RC06) with firmware 1.1.38, working root access over SSH from the home network, the installation TAR, and the parameters of your TrustTunnel server. The stock release firmware usually ships with SSH turned off.
+You need a BE7000 (RC06) with firmware 1.1.41 or 1.1.38, working root access over SSH from the home network, the installation TAR, and the parameters of your TrustTunnel server. The stock release firmware usually ships with SSH turned off.
 
 ## SSH access before installation
 
@@ -306,7 +306,7 @@ Modules add new VPN protocols to the package: VLESS, Hysteria2, AmneziaWG and ot
 
 A separate menu page (on a phone, under More). The **Check** button runs a check on the router itself. It takes up to 20 seconds and changes nothing. It checks:
 
-- autostart: whether the service is registered in the firewall settings, that is, whether it starts after a router reboot, and the router firmware (a warning if it is not 1.1.38 or was recently updated);
+- autostart: whether the service is registered in the firewall settings, that is, whether it starts after a router reboot, and the router firmware (a warning for unknown versions, with recent changes between tested versions shown for seven days);
 - the router service and the TrustTunnel client: whether it is connected to the server, with what latency, how long it has been connected and which client version runs;
 - the tunnel watchdog: when the last check through the tunnel ran, whether it passed, and whether the watchdog restarted the client in the last hour;
 - internet access through the tunnel: the router asks Cloudflare (1.1.1.1) for its external address through the tunnel and directly, and the addresses must differ;
@@ -365,6 +365,10 @@ After you install a new package version, the lists from its snapshot apply until
 ## DPI bypass (Zapret)
 
 Zapret (nfqws2 from [zapret2](https://github.com/bol-van/zapret2)) modifies the first packets of a connection so that the ISP's equipment does not recognize the site. It works without the VPN and affects only sites that go directly. Sites from the VPN list do not go through it.
+
+**Hardware acceleration** on the Zapret page defaults to Firmware default. Compatible delays acceleration for the first 12 packets. Manual lets you choose 2–64 packets. The setting affects all new connections, which can increase CPU load. It is saved automatically and applies while Zapret is running on RC06 firmware 1.1.41. Firmware 1.1.38 stores the preference without applying it. Disabling Zapret, stopping the service or selecting Firmware default restores the original value. An existing custom value is preserved. Check the status below the selector.
+
+The router checks the Discord API response and waits for a WebSocket Hello with a heartbeat interval. Each check has a 10-second limit. The panel shows the slower of the two successful checks. A delay of at least one second triggers a strategy comparison even when all targets respond. At equal availability the new strategy must repeatedly save at least 20% and 150 ms. Router probes do not measure packet acceleration on the forwarded path from a computer.
 
 **It works right away.** By default the bypass method is Automatic (recommended). For each site, nfqws2 starts with the first strategy and moves to the next one if connections to the site fail three times. The strategy sets come from [Zapret-Manager](https://github.com/StressOzz/Zapret-Manager): a general set for HTTPS sites, and separate sets for YouTube, for Discord (including voice over UDP) and for YouTube over QUIC. The YouTube QUIC method (UDP 443) is chosen by hand on the Zapret page, in the "For YouTube over QUIC" field: Default or one of 13 ready-made methods; the automatic test does not check them. The extra YouTube strategies and QUIC methods come from [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (MIT).
 
@@ -524,7 +528,7 @@ A firmware update or a firewall settings reset can remove the autostart entry (`
 sh /data/mi-lumruri/mitt-boot.sh repair
 ```
 
-The command registers autostart again and starts the service. A firmware update does not touch the settings in `/data/mi-lumruri`. The package is tested on firmware 1.1.38; on another one Diagnostics shows a warning in the Router firmware line.
+The command registers autostart again and starts the service. A firmware update does not touch the settings in `/data/mi-lumruri`. Firmware images 1.1.41 and 1.1.38 were tested. From 0.21.0 the SSH installer supports both versions.
 
 ## If you cannot log in
 

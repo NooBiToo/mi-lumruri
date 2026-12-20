@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Накопители (storage_scan в mitt-lib.sh и mi-tt-ctl storage-scan) на штатном BusyBox ash 1.25.1 (ARM64 из образа RC06
-# 1.1.38 под qemu-user): /proc/mounts — поддельный (MITT_PROC), df — заглушка с выводом BusyBox, sysfs — поддельный
+# под qemu-user): /proc/mounts — поддельный (MITT_PROC), df — заглушка с выводом BusyBox, sysfs — поддельный
 # (MI_TT_SYS). Настоящий mi-tt-ctl ARM64. Запуск — в WSL: bash tools/lab/test-storage.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-"$ROOT/tools/fw/prepare.sh" >/dev/null
-F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
+"$ROOT/tools/fw/prepare.sh" >/dev/null || exit 1
+source "$ROOT/tools/fw/stock.sh"
+F="$FW_ROOT"; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 CTL="$ROOT/controller/target/aarch64-unknown-linux-musl/release/mi-tt-ctl"
 [ -f "$CTL" ] || { echo "нет $CTL: bash tools/cargo.sh build --locked --release --target aarch64-unknown-linux-musl"; exit 2; }
 W="$(mktemp -d /tmp/mitt-storage.XXXXXX)"; [ -n "${KEEP:-}" ] && echo "каталог: $W" || trap 'rm -rf "$W"' EXIT

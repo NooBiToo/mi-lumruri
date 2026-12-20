@@ -290,9 +290,13 @@ quic auto
     assert_eq!(run(&["zapret-set", c, "video", "v1"]).1["issues"][0]["code"], "wrong_kind");
     assert_eq!(run(&["zapret-set", c, "other", "v1"]).0, 2);
     assert_eq!(std::fs::read(&cfg).unwrap(), before);
+    let mut doc: Value = serde_json::from_slice(&before).unwrap();
+    doc["zapret"]["acceleration"] = serde_json::json!({"mode":"manual","packets":12});
+    std::fs::write(&cfg, doc.to_string()).unwrap();
     for (field, id) in [("discord", "d1"), ("video", "gv2"), ("quic", "q5")] {
         assert_eq!(run(&["zapret-set", c, field, id]).0, 0);
         assert_eq!(z()[field], id);
+        assert_eq!(z()["acceleration"], doc["zapret"]["acceleration"]);
     }
 }
 

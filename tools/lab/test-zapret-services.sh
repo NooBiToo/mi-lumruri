@@ -26,7 +26,7 @@ EOF
 cat >"$bin/mi-tt-ctl" <<'EOF'
 #!/bin/sh
 case "$1" in
- zapret-list) case "$2" in discord) echo d1;; youtube) echo yv42;; video) echo gv2;; quic) echo q5;; esac;;
+ zapret-list) case "$2" in discord) echo d1 d15;; youtube) echo yv42;; video) echo gv2;; quic) echo q5;; esac;;
  zapret-set) sed -i "s/^$3 .*/$3 $4/" "$2";;
  zapret-get) cat "$2";;
  zapret-active) echo active;;
@@ -44,10 +44,10 @@ EOF
 cat >"$bin/curl" <<'EOF'
 #!/bin/sh
 for url; do :; done
-case "$url" in *discord*) want=d1;; *googlevideo*) want=gv2;; *) want=yv42;; esac
+case "$url" in *discord*) want=d15;; *googlevideo*) want=gv2;; *) want=yv42;; esac
 cur=$(cat "$ZLAB/current" 2>/dev/null)
 if [ "$cur" = active ] && [ -f "$ZLAB/monitor" ]; then
-  [ "$want" != d1 ] || [ -f "$ZLAB/restored" ] || exit 28
+  [ "$want" != d15 ] || [ -f "$ZLAB/restored" ] || exit 28
 else
   [ "$cur" = "$want" ] || exit 28
 fi
@@ -55,7 +55,24 @@ case "$url" in *generate_204) echo '204 0';; *videoplayback*) echo '206 65536 vi
 EOF
 cat >"$bin/quic-probe" <<'EOF'
 #!/bin/sh
-[ "$(cat "$ZLAB/current" 2>/dev/null)" = q5 ]
+cur=$(cat "$ZLAB/current" 2>/dev/null)
+case "$1" in
+ discord-api|discord-gateway)
+   if [ -f "$ZLAB/latency" ]; then
+     case "$cur" in
+       active) echo 4900;;
+       d1) echo 980;;
+       d15)
+         if [ "$1" = discord-api ]; then echo 100
+         elif [ -f "$ZLAB/regress" ] && [ -f "$ZLAB/tried" ]; then echo 4800
+         else touch "$ZLAB/tried"; echo 300; fi;;
+       *) exit 1;;
+     esac
+   elif [ "$cur" = d15 ]; then echo 330
+   elif [ "$cur" = active ] && [ -f "$ZLAB/monitor" ] && [ -f "$ZLAB/restored" ]; then echo 360
+   else exit 1; fi;;
+ *) [ "$cur" = q5 ];;
+esac
 EOF
 printf '#!/bin/sh\n/bin/sleep 0.05\n' >"$bin/usleep"
 cp "$bin/usleep" "$bin/sleep"
@@ -67,7 +84,7 @@ python3 - "$run/run/zapret-test.json" <<'PY'
 import json,sys
 s=json.load(open(sys.argv[1]))
 assert s['state']=='done' and s['applied'] and not s['general'],s
-for key,expected in [('discord','d1'),('youtube','yv42'),('video','gv2'),('quic','q5')]:
+for key,expected in [('discord','d15'),('youtube','yv42'),('video','gv2'),('quic','q5')]:
     assert s[key]['id']==expected and s['checks'][key]['opened']==s['checks'][key]['total'],s
 PY
 cp "$run/run/zapret-test.json" "$d/manual"
@@ -83,3 +100,16 @@ test_script watch
 test ! -s "$run/zapret-vpn"
 cmp "$d/manual" "$run/run/zapret-test.json"
 echo 'PASS: Discord, YouTube, video, QUIC, fallback and recovery'
+
+grep discord "$d/targets" >"$d/discord"
+export MITT_ZAPRET_TARGETS="$d/discord"
+sed -i 's/^discord .*/discord auto/' "$etc/config.json"
+touch "$d/latency" "$d/regress"
+test_script quick
+grep -qx 'discord auto' "$etc/config.json"
+grep -q '"discordReadyMs":4900' "$run/run/zapret-test.json"
+rm "$d/regress"
+test_script quick
+grep -qx 'discord d15' "$etc/config.json"
+grep -q '"discordReadyMs":300' "$run/run/zapret-test.json"
+echo 'PASS: Discord chooses the fastest complete pair and rejects transient speedups'

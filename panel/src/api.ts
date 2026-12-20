@@ -70,7 +70,8 @@ export interface DnsConfig {
   tunnel_profile?: string
 }
 /** Выбор стратегий Zapret (controller/src/model.rs): `auto` — круговой режим, иначе id стратегии каталога. */
-export interface ZapretConfig { discord?: string; video?: string; vpn_fallback?: boolean; strategy: string; youtube: string; /** Способ для YouTube по QUIC; без поля — по умолчанию. */ quic?: string }
+export type ZapretAcceleration = { mode: 'compatible' } | { mode: 'manual'; packets: number }
+export interface ZapretConfig { acceleration?: ZapretAcceleration; discord?: string; video?: string; vpn_fallback?: boolean; strategy: string; youtube: string; /** Способ для YouTube по QUIC; без поля — по умолчанию. */ quic?: string }
 /** Секреты профиля: поля без значения не меняются; пустая ссылка-подписка — удалить её. */
 export interface ProfileSecret { password?: string; subscription_url?: string; backup_password?: string; link?: string }
 
@@ -258,12 +259,12 @@ export interface ZapretTestState {
   discord?: { id: string } | null
   video?: { id: string } | null
   quic?: { id: string } | null
-  checks?: Record<string, { opened: number; total: number; control: number } | 0 | 1 | null>
+  checks?: Record<string, { opened: number; total: number; control: number } | number | null>
   youtube?: { id: string; opened: number; total: number; control?: number } | null
   applied?: boolean
   message?: string
 }
-export interface ZapretTestResponse { fallback?: string[]; catalog?: string; ok: boolean; test?: ZapretTestState; requested?: boolean; queued?: boolean; issues: Issue[]; error?: ApiError }
+export interface ZapretTestResponse { acceleration?: string; fallback?: string[]; catalog?: string; ok: boolean; test?: ZapretTestState; requested?: boolean; queued?: boolean; issues: Issue[]; error?: ApiError }
 
 /** Обновление из релизов GitHub (mitt-update.sh); время — unix-секунды, ключи — отпечатки (16 знаков). */
 export interface UpdateState {

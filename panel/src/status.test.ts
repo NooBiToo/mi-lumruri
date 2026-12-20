@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { discordStrategies } from './zapret'
 import type { Config, Lease, ListCatalog, ManageResponse } from './api'
 import { defaultSimple, toConfig } from './simple'
 import { applyFailure, deviceLabel, deviceRows, isRandomMac, shortVendor, failureText, zapretIdle, knownDevices, lines, moduleProblems, plural, readSimple, sitesSummary, strategyLabel, testedAt, tunnelState, when, zapretProgress, zapretResult } from './status'
+
+it('показывает все стратегии Discord и распознаёт двузначные номера', () => {
+  const options = discordStrategies()
+  expect(options.map(o => o.id)).toEqual(['auto', ...Array.from({ length: 15 }, (_, i) => 'd' + (i + 1))])
+  expect(options.every(o => o.desc && o.label)).toBe(true)
+  expect(strategyLabel({ strategy: 'auto', youtube: 'auto', discord: 'd15' })).toBe('Discord 15')
+})
 
 const fresh: Config = { version: 1, profiles: [], networks: [], devices: [], groups: [], rules: [], default_action: { type: 'direct' } }
 const profile = { id: 'tt', name: 'Мой сервер', kind: 'trusttunnel' as const, on_failure: 'block' as const,

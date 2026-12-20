@@ -314,6 +314,23 @@ impl AdblockConfig {
     }
 }
 
+/// No field means stock firmware behavior, including on upgrade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Acceleration {
+    Compatible {},
+    Manual { packets: u8 },
+}
+
+impl Acceleration {
+    pub fn packets(self) -> u8 {
+        match self {
+            Self::Compatible {} => 12,
+            Self::Manual { packets } => packets,
+        }
+    }
+}
+
 /// Выбор стратегий Zapret из встроенного каталога (`zapret::catalog`): произвольные аргументы nfqws2 не принимаются.
 /// Раздел версии 0.2.0 (`strategy`: `multisplit`|`multidisorder`, `pos`, `tcp_ports`) читается как `auto`/`auto`:
 /// иначе после обновления настройки не разобрать и панель не может их исправить.
@@ -333,6 +350,8 @@ pub struct ZapretConfig {
     pub video: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vpn_fallback: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acceleration: Option<Acceleration>,
 }
 
 #[allow(clippy::ptr_arg)] // сигнатура задана serde: skip_serializing_if получает &String
@@ -350,6 +369,7 @@ struct RawZapret {
     discord: Option<String>,
     video: Option<String>,
     vpn_fallback: Option<bool>,
+    acceleration: Option<Acceleration>,
     pos: Option<serde_json::Value>,
     tcp_ports: Option<serde_json::Value>,
 }
@@ -364,7 +384,10 @@ impl TryFrom<RawZapret> for ZapretConfig {
         if let Some(f) = [("pos", &r.pos), ("tcp_ports", &r.tcp_ports)].iter().find_map(|(n, v)| v.as_ref().map(|_| *n)) {
             return Err(format!("unknown field `{f}`, expected `strategy`, `youtube` or `quic`"));
         }
-        Ok(ZapretConfig { strategy: r.strategy.unwrap_or_else(auto), youtube: r.youtube.unwrap_or_else(auto), quic: r.quic.unwrap_or_else(auto), discord: r.discord.unwrap_or_else(auto), video: r.video.unwrap_or_else(auto), vpn_fallback: r.vpn_fallback.unwrap_or(false) })
+        if r.acceleration.is_some_and(|a| !(2..=64).contains(&a.packets())) {
+            return Err("zapret.acceleration.packets must be in 2..=64".into());
+        }
+        Ok(ZapretConfig { acceleration: r.acceleration, strategy: r.strategy.unwrap_or_else(auto), youtube: r.youtube.unwrap_or_else(auto), quic: r.quic.unwrap_or_else(auto), discord: r.discord.unwrap_or_else(auto), video: r.video.unwrap_or_else(auto), vpn_fallback: r.vpn_fallback.unwrap_or(false) })
     }
 }
 
@@ -374,7 +397,7 @@ fn auto() -> String {
 
 impl Default for ZapretConfig {
     fn default() -> Self {
-        ZapretConfig { strategy: auto(), youtube: auto(), quic: auto(), discord: auto(), video: auto(), vpn_fallback: false }
+        ZapretConfig { strategy: auto(), youtube: auto(), quic: auto(), discord: auto(), video: auto(), vpn_fallback: false, acceleration: None }
     }
 }
 

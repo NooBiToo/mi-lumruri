@@ -6,7 +6,8 @@
 #   tv 10.10.1.2 ─ br-lan 10.10.1.1 [router] 10.20.0.2 ─ [inet] ─ 10.30.0.2 [trusttunnel server]
 set -uo pipefail
 : "${ROOT:?}" "${W:?}" "${OUT:?}" "${PKG:?}" "${TTCLIENT:?}" "${TTBIN:?}" "${MODTAR:?}" "${SBBIN:?}" "${AWGTAR:?}" "${AWGBIN:?}"
-F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
+source "$ROOT/tools/fw/stock.sh"
+F="$FW_ROOT"; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 PY=(python3 -I -X utf8)
 log() { printf '[boot] %s\n' "$*" | tee -a "$OUT/lab.log"; }
 die() { log "ОШИБКА: $*"; exit 1; }
@@ -20,7 +21,7 @@ chmod +x "$Q"
 # --- программы «роутера»: апплеты BusyBox стока, uci/nginx/uhttpd/openssl стока (qemu), ip, iptables и ipset хоста
 SB="$W/stockbin"; mkdir -p "$SB"
 for a in sh ash cat cp mv ln rm rmdir mkdir chmod readlink sed awk grep head tail wc tr cut sort cmp df uname date sleep kill sync basename dirname unxz xzcat zcat gzip tar mktemp touch printf echo test expr id ls md5sum cksum pwd logger; do
-  # только апплеты, которые действительно есть в образе 1.1.38: недостающий — ошибка «not found» в сценарии, как на роутере
+  # только апплеты, которые действительно есть в образе RC06: недостающий — ошибка «not found» в сценарии, как на роутере
   if [ -e "$F/bin/$a" ] || [ -e "$F/sbin/$a" ] || [ -e "$F/usr/bin/$a" ] || [ -e "$F/usr/sbin/$a" ]; then
   printf '#!/bin/sh\nexec %s -L %s %s/bin/busybox %s "$@"\n' "$Q" "$F" "$F" "$a" >"$SB/$a"
   else echo "$a" >>"$OUT/stock-missing-applets.txt"; fi

@@ -1,4 +1,4 @@
-// Установочный пакет Mi Lumruri (mi-lumruri) для BE7000 (RC06 1.1.38, aarch64): контроллер, панель, клиент TrustTunnel, nfqws2, сценарии,
+// Установочный пакет Mi Lumruri (mi-lumruri) для BE7000 (RC06 1.1.41 и 1.1.38, aarch64): контроллер, панель, клиент TrustTunnel, nfqws2, сценарии,
 // манифест с SHA-256 и подпись Ed25519. Без сети, если кэш .tools уже заполнен; результат воспроизводим (подпись Ed25519
 // детерминирована, XZ и tar — без времени и владельцев).
 //   node tools/package.mjs [--version X]   →  out/package/mi-lumruri-<версия>.tar (+ каталог для проверки)
@@ -16,7 +16,9 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.20.0'
+// Общая базовая платформа для обеих прошивок. Старые клиенты читают подписанный манифест со строгой схемой.
+const TARGET = 'rc06-1.1.38-aarch64'
+const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.21.0'
 const OUT = args.includes('--out') ? args[args.indexOf('--out') + 1] : join(ROOT, 'out', 'package')
 const PKG = join(OUT, 'mi-lumruri')
 const DL = join(ROOT, '.tools', 'lab', 'dl')
@@ -161,7 +163,7 @@ function moduleTar(name, version, bin, title, protocols, kinds) {
   // программа распаковывается под именем модуля: $RUN/mod/<имя>/<имя>
   xz(bin, `payload/${name}.xz`, name, dir, mf)
   const man = {
-    name: `mi-lumruri-mod-${name}`, version, target: 'rc06-1.1.38-aarch64', created: '2026-11-24', pubkey: pubHex, files: mf,
+    name: `mi-lumruri-mod-${name}`, version, target: TARGET, created: '2026-11-24', pubkey: pubHex, files: mf,
     data_bytes: mf.reduce((s, f) => s + f.size, 0), tmp_bytes: mf.reduce((s, f) => s + (f.unpacked_size ?? f.size), 0),
   }
   const mb = Buffer.from(JSON.stringify(man, null, 1) + '\n')
@@ -185,7 +187,7 @@ writeFileSync(join(PKG, 'payload', 'scripts', 'modules.json'), JSON.stringify(ca
 }
 files.sort((a, b) => a.path.localeCompare(b.path))
 const manifest = {
-  name: 'mi-lumruri', version: VERSION, target: 'rc06-1.1.38-aarch64', created: '2026-12-20', pubkey: pubHex, files,
+  name: 'mi-lumruri', version: VERSION, target: TARGET, created: '2026-12-20', pubkey: pubHex, files,
   data_bytes: files.reduce((s, f) => s + f.size, 0), tmp_bytes: files.reduce((s, f) => s + (f.unpacked_size ?? f.size), 0),
 }
 const mbytes = Buffer.from(JSON.stringify(manifest, null, 1) + '\n')

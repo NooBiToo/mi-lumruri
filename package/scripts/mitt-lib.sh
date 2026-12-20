@@ -1,4 +1,4 @@
-# mi-lumruri: общие функции установщика, загрузчика и службы (BusyBox ash 1.25.1 стока RC06 1.1.38).
+# mi-lumruri: общие функции установщика, загрузчика и службы (BusyBox ash 1.25.1 стока RC06).
 # Все пути строятся от MITT_ROOT: на роутере он пуст; в лаборатории — каталог эмуляции файловой системы роутера.
 # Лабораторные переопределения (MITT_LAB_*) учитываются только при непустом MITT_ROOT и в работе на роутере не действуют.
 
@@ -580,8 +580,63 @@ autostart_heal() {
   if autostart_set; then mlog "автозапуск: запись в настройках firewall пропала — восстановлена"; date +%s >"$STATE/autostart-healed"
   else mlog "автозапуск: запись в настройках firewall пропала, восстановить не удалось"; return 1; fi
 }
+# Stock ECM exposes one delay for all flows. Never disable PPE/SFE or override
+# an existing administrator value. Keep ownership only in this boot's RAM.
+ECM_DELAY="$R/sys/kernel/debug/ecm/ecm_classifier_default/accel_delay_pkts"
+ecm_status() {
+  echo "$1" >"$STATE/ecm-status.tmp" && mv -f "$STATE/ecm-status.tmp" "$STATE/ecm-status"
+}
+ecm_restore() {
+  local marker="$STATE/ecm-delay.owned" value owned
+  if [ -f "$marker" ]; then
+    value="$(cat "$ECM_DELAY" 2>/dev/null)" || { ecm_status error; return 1; }
+    owned="$(cat "$marker")"
+    if [ "$value" = "$owned" ] || { [ -z "$owned" ] && [ "$value" = 12 ]; }; then
+      echo 0 >"$ECM_DELAY" && [ "$(cat "$ECM_DELAY")" = 0 ] || { ecm_status error; return 1; }
+    fi
+    rm -f "$marker"
+  fi
+  ecm_status "${1:-stock}"
+}
+ecm_sync() {
+  local marker="$STATE/ecm-delay.owned" want value owned
+  want="$(cat "$RENDER/zapret-ecm-delay" 2>/dev/null)" || want=""
+  case "$want" in
+    '') ecm_restore; return;;
+    [2-9]|[1-5][0-9]|6[0-4]) ;;
+    *) ecm_restore error; return;;
+  esac
+  if [ "$(rom_now)" != 1.1.41 ] || ! grep -Fq "option HARDWARE 'RC06'" "$R/usr/share/xiaoqiang/xiaoqiang_version" ||
+     [ ! -w "$ECM_DELAY" ]; then
+    ecm_restore unsupported; return
+  fi
+  if [ "$1" != full ] || [ ! -s "$RENDER/nfqws2.args" ] || ! pid_alive nfqws2; then
+    ecm_restore inactive; return
+  fi
+  value="$(cat "$ECM_DELAY")" || { ecm_status error; return 1; }
+  owned="$(cat "$marker" 2>/dev/null)" || owned=""
+  if [ "$value" != 0 ] && [ "$value" != "$owned" ]; then
+    rm -f "$marker"
+    ecm_status external; return
+  fi
+  if [ "$value" != "$want" ]; then
+    echo "$want" >"$marker.tmp" && mv -f "$marker.tmp" "$marker" || { ecm_status error; return 1; }
+    if ! echo "$want" >"$ECM_DELAY" || [ "$(cat "$ECM_DELAY")" != "$want" ]; then
+      if [ -n "$owned" ]; then echo "$owned" >"$marker"; fi
+      ecm_restore error; return 1
+    fi
+    mlog "ECM: accel_delay_pkts=$want, PPE/SFE unchanged"
+  fi
+  ecm_status "$want"
+}
+
 rom_now() { sed -n "s/.*option ROM '\(.*\)'.*/\1/p" "$R/usr/share/xiaoqiang/xiaoqiang_version" 2>/dev/null; }
-ROM_TESTED=1.1.38
+ROM_TESTED="1.1.41 1.1.38"
+rom_tested() {
+  local v
+  for v in $ROM_TESTED; do [ "$1" = "$v" ] && return 0; done
+  return 1
+}
 # смена прошивки с прошлого запуска: «<было> <стало> <unix>» в $ETC/rom.changed (для диагностики)
 rom_track() {
   local rom seen; rom="$(rom_now)"; seen="$(cat "$ETC/rom.seen" 2>/dev/null)"

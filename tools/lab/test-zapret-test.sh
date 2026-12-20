@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Подбор стратегии Zapret (package/scripts/mitt-zapret-test.sh) на штатном BusyBox ash 1.25.1 (ARM64 из образа RC06 1.1.38
+# Подбор стратегии Zapret (package/scripts/mitt-zapret-test.sh) на штатном BusyBox ash 1.25.1 (ARM64 из образа RC06
 # под qemu-user) с заглушками curl, nfqws2 и mi-tt-ctl. Сеть и очереди не нужны: заглушка curl «открывает» первые K целей,
 # K зависит от стратегии, которую сейчас «запустила» заглушка nfqws2. Запуск — в WSL: bash tools/lab/test-zapret-test.sh
 # Сами аргументы nfqws2 здесь заглушка: что постоянные TCP-профили (Discord) стоят в проверке раньше кандидата, как в
 # работе, проверяет тест Rust zapret::tests::test_args_put_permanent_tcp_profiles_first; сценарий передаёт их как есть.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-"$ROOT/tools/fw/prepare.sh" >/dev/null
-F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
+"$ROOT/tools/fw/prepare.sh" >/dev/null || exit 1
+source "$ROOT/tools/fw/stock.sh"
+F="$FW_ROOT"; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 W="$(mktemp -d /tmp/mitt-zt.XXXXXX)"; [ -n "${KEEP:-}" ] && echo "каталог: $W" || trap 'rm -rf "$W"' EXIT
 # WSL: запуск qemu с диска Windows искажает тайминги сценариев остановки.
 cp "$Q" "$W/qemu-aarch64"; Q="$W/qemu-aarch64"; chmod +x "$Q"

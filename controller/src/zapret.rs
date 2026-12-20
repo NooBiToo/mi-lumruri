@@ -441,7 +441,22 @@ mod tests {
         let a = nfqws2_args(&z, 200);
         assert!(a.iter().any(|x| x.contains("wssize_fixer")));
         assert!(a.iter().position(|x| x.ends_with("hosts-video.txt")).unwrap() < a.iter().position(|x| x.ends_with("hosts-youtube.txt")).unwrap());
-        for id in candidates(Kind::Discord) {
+        let discord = candidates(Kind::Discord);
+        assert_eq!(discord, (1..=15).map(|i| format!("d{i}")).collect::<Vec<_>>());
+        let original = &catalog().find(Kind::Discord, AUTO).unwrap().profiles;
+        for id in discord {
+            let profiles = &catalog().find(Kind::Discord, id).unwrap().profiles;
+            assert_eq!(profiles.len(), original.len());
+            assert_eq!(profiles[0].hostlist.as_deref(), Some("discord"));
+            assert_eq!(profiles[0].ports, "443");
+            assert_eq!(profiles[0].proto, Proto::Tcp);
+            for (p, default) in profiles[1..].iter().zip(&original[1..]) {
+                assert_eq!((&p.proto, &p.ports, &p.l7), (&default.proto, &default.ports, &default.l7));
+                // d2 и d3 сохраняют свои прежние профили для медиа и голоса.
+                if !matches!(id, "d2" | "d3") {
+                    assert_eq!(p.args, default.args, "{id}");
+                }
+            }
             let args = test_args(id, 201).unwrap();
             assert_eq!(args.iter().filter(|x| x.ends_with("hosts-discord.txt")).count(), 1);
             assert!(!args.iter().any(|x| x.contains("circular")));
@@ -497,6 +512,23 @@ mod tests {
 
     fn cfg(z: serde_json::Value) -> Config {
         serde_json::from_value(serde_json::json!({ "version": 1, "default_action": { "type": "direct" }, "zapret": z })).unwrap()
+    }
+
+    #[test]
+    fn acceleration_config() {
+        use serde_json::json;
+        for packets in [2, 12, 64] {
+            let input = json!({"mode":"manual","packets":packets});
+            let z: ZapretConfig = serde_json::from_value(json!({"acceleration":input})).unwrap();
+            assert_eq!(z.acceleration.unwrap().packets(), packets);
+            assert_eq!(serde_json::to_value(z).unwrap()["acceleration"], input);
+        }
+        let z: ZapretConfig = serde_json::from_value(json!({"acceleration":{"mode":"compatible"}})).unwrap();
+        assert_eq!(z.acceleration.unwrap().packets(), 12);
+        for bad in [json!({"mode":"unknown"}),json!({"mode":"compatible","packets":12}),json!({"mode":"manual"}),
+                    json!({"mode":"manual","packets":1}),json!({"mode":"manual","packets":65}),json!({"mode":"manual","packets":2.5})] {
+            assert!(serde_json::from_value::<ZapretConfig>(json!({"acceleration":bad})).is_err(), "{bad}");
+        }
     }
 
     #[test]

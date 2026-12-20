@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Запасной сервер (failover_check, tt_config в package/scripts/mitt-lib.sh) на штатном BusyBox ash 1.25.1 (ARM64 из
-# образа RC06 1.1.38 под qemu-user): состояние клиента — строки журнала, «клиент» — процесс sleep, заглушка curl —
+# образа RC06 под qemu-user): состояние клиента — строки журнала, «клиент» — процесс sleep, заглушка curl —
 # код выхода проверки основного сервера (7 — не подключиться, 35 — ошибка TLS, то есть порт открыт).
 # Запуск — в WSL: bash tools/lab/test-failover.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-"$ROOT/tools/fw/prepare.sh" >/dev/null
-F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
+"$ROOT/tools/fw/prepare.sh" >/dev/null || exit 1
+source "$ROOT/tools/fw/stock.sh"
+F="$FW_ROOT"; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 CTL="$ROOT/controller/target/aarch64-unknown-linux-musl/release/mi-tt-ctl"
 [ -f "$CTL" ] || { echo "нет $CTL: bash tools/cargo.sh build --locked --release --target aarch64-unknown-linux-musl"; exit 2; }
 W="$(mktemp -d /tmp/mitt-fo.XXXXXX)"; CLIENT=""

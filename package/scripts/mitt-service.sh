@@ -141,9 +141,10 @@ full_cycle() { # full_cycle <причина>
     if [ "$1" = panel-request ] && [ -d "$RENDER.prev" ]; then stop_changed; else engines_stop; fi
     engines_start
     if admin_apply "$1"; then
+      ecm_sync full
       echo full >"$STATE/protection"
       if [ -s "$MI_TT_ZFALLBACK" ]; then cp "$MI_TT_ZFALLBACK" "$STATE/zapret-vpn.txt"; else rm -f "$STATE/zapret-vpn.txt"; fi
-     else admin_apply "$1-guard" --guard-only && echo guard >"$STATE/protection"; fi
+     else ecm_sync guard; admin_apply "$1-guard" --guard-only && echo guard >"$STATE/protection"; fi
     # dnsmasq — после применения: наборы ipset, в которые он заносит адреса доменов, к этому моменту уже созданы
     dns_sync
   else
@@ -238,7 +239,10 @@ while [ -f "$STATE/service.wanted" ]; do
       mlog "движок $e завершился — перезапуск"
       # время перезапусков — для диагностики (падения по кругу за последние минуты), последние 50
       echo "$(date +%s) $e" >>"$STATE/restarts"; tail -n 50 "$STATE/restarts" >"$STATE/restarts.t" && mv -f "$STATE/restarts.t" "$STATE/restarts"
-      engines_start; admin_apply "$e-restart" && echo full >"$STATE/protection"; status_write; break
+      engines_start
+      if admin_apply "$e-restart"; then echo full >"$STATE/protection"; ecm_sync full
+      else ecm_sync guard; fi
+      status_write; break
     fi
   done
   CHECKS=0
@@ -280,4 +284,5 @@ while [ -f "$STATE/service.wanted" ]; do
   if [ $((now - ${AS_LAST:-0})) -ge "${MITT_AUTOSTART_CHECK:-600}" ] || [ "$now" -lt "${AS_LAST:-0}" ]; then AS_LAST=$now; autostart_heal; fi
   status_write
 done
+ecm_restore
 mlog "служба остановлена"

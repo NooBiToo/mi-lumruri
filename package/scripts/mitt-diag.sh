@@ -28,9 +28,11 @@ else
   ch autostart bad "записи автозапуска нет в настройках firewall: после перезагрузки служба не запустится. Служба восстановит её в течение 10 минут; вручную — sh /data/mi-lumruri/mitt-boot.sh repair"
 fi
 rom="$(rom_now)"; rc="$(cat "$ETC/rom.changed" 2>/dev/null)"
-if [ -n "$rc" ] && [ $(( $(date +%s) - ${rc##* } )) -lt 604800 ]; then rcs="${rc% *}"; ch firmware warn "прошивка обновлена: ${rcs% *} → ${rcs#* }. Пакет проверен на $ROM_TESTED"
-elif [ -n "$rom" ] && [ "$rom" != "$ROM_TESTED" ]; then ch firmware warn "прошивка $rom, пакет проверен на $ROM_TESTED"
-else ch firmware ok "${rom:-?}"; fi
+if ! rom_tested "$rom"; then
+  ch firmware warn "прошивка ${rom:-неизвестна}. Проверены версии $ROM_TESTED"
+elif [ -n "$rc" ] && [ $(( $(date +%s) - ${rc##* } )) -lt 604800 ]; then
+  rcs="${rc% *}"; ch firmware ok "прошивка обновлена: ${rcs% *} → $rom"
+else ch firmware ok "$rom"; fi
 
 if [ -f "$RENDER/client.toml" ]; then
   if pid_alive trusttunnel; then
@@ -122,6 +124,10 @@ if [ -f "$RENDER/dns-tunnel.args" ]; then
 fi
 
 if [ -f "$RENDER/nfqws2.args" ]; then
+  if [ -r "$ECM_DELAY" ]; then
+    ecm_root="${ECM_DELAY%/ecm_classifier_default/*}"
+    ch ecm ok "ECM accel_delay_pkts=$(cat "$ECM_DELAY"), IPv4 stop=$(cat "$ecm_root/front_end_ipv4_stop" 2>/dev/null), PPE=$(cat "$ecm_root/ecm_ppe_ipv4/accelerated_count" 2>/dev/null), SFE=$(cat "$ecm_root/ecm_sfe_ipv4/accelerated_count" 2>/dev/null)"
+  fi
   pid_alive nfqws2 && ch zapret ok "nfqws2 работает" || ch zapret bad "nfqws2 не запущен"
 else
   ch zapret skip "обход блокировок не используется"

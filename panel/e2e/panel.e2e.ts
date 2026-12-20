@@ -65,6 +65,34 @@ test('вход: пароль и одноразовый код, обзор с т�
   await expect(nav(page, /Настройки/)).toBeVisible()
 })
 
+test('Zapret сохраняет три режима ускорения, включая ручные 12 пакетов', async ({ page }) => {
+  await login(page)
+  await nav(page, /Zapret/).click()
+  const mode = page.locator('#zapret-acceleration')
+  const packets = page.locator('#zapret-packets')
+  const pick = async (label: string) => {
+    await expect(mode).not.toHaveAttribute('aria-disabled', 'true')
+    await mode.click()
+    await page.getByRole('option', { name: label, exact: true }).click()
+  }
+  await expect(mode).toHaveText('Штатный')
+  await pick('Совместимый (рекомендуется)')
+  await expect.poll(() => config().zapret?.acceleration).toEqual({ mode: 'compatible' })
+  await pick('Ручной')
+  await expect.poll(() => config().zapret?.acceleration).toEqual({ mode: 'manual', packets: 12 })
+  await expect(packets).not.toHaveAttribute('aria-disabled', 'true')
+  await packets.click()
+  await page.getByRole('option', { name: '24', exact: true }).click()
+  await expect.poll(() => config().zapret?.acceleration).toEqual({ mode: 'manual', packets: 24 })
+  await page.reload()
+  await nav(page, /Zapret/).click()
+  await expect(mode).toHaveText('Ручной')
+  await expect(packets).toHaveText('24')
+  await pick('Штатный')
+  await expect.poll(() => config().zapret?.acceleration).toBeUndefined()
+  await expect(packets).toHaveCount(0)
+})
+
 test('частота проверки новой версии сохраняется на роутере', async ({ page }) => {
   await login(page)
   await nav(page, /Настройки/).click()

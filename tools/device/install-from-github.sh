@@ -4,9 +4,9 @@ set -eu
 umask 077
 [ "$(id -u)" = 0 ] || { echo 'Root SSH required' >&2; exit 1; }
 version_file=/usr/share/xiaoqiang/xiaoqiang_version
-grep -q "option HARDWARE 'RC06'" "$version_file" &&
-  grep -q "option ROM '1.1.38'" "$version_file" ||
-  { echo 'Expected Xiaomi BE7000 RC06 firmware 1.1.38' >&2; exit 1; }
+grep -Fq "option HARDWARE 'RC06'" "$version_file" &&
+  grep -Fq -e "option ROM '1.1.41'" -e "option ROM '1.1.38'" "$version_file" ||
+  { echo 'Expected Xiaomi BE7000 RC06 firmware 1.1.41 or 1.1.38' >&2; exit 1; }
 stage=$(mktemp -d /tmp/mitt-install.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 cd "$stage"

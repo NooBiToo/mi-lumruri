@@ -74,9 +74,9 @@ checks() {
   local ver hw rom arch need_d need_t have_d have_t t store up
   ver="$R/usr/share/xiaoqiang/xiaoqiang_version"
   [ -f "$ver" ] || fail "не найден $ver: это не роутер Xiaomi на штатной прошивке"
-  hw="$(sed -n "s/.*option HARDWARE '\(.*\)'.*/\1/p" "$ver")"; rom="$(sed -n "s/.*option ROM '\(.*\)'.*/\1/p" "$ver")"
+  hw="$(sed -n "s/.*option HARDWARE '\(.*\)'.*/\1/p" "$ver")"; rom="$(rom_now)"
   [ "$hw" = "RC06" ] || fail "модель $hw, а пакет собран для RC06 (BE7000)"
-  [ "$rom" = "1.1.38" ] || say "ВНИМАНИЕ: прошивка $rom; проверено для 1.1.38 — возможности ядра проверит mi-tt-admin caps"
+  rom_tested "$rom" || say "ВНИМАНИЕ: прошивка ${rom:-неизвестна}. Проверены версии $ROM_TESTED. Возможности ядра проверит mi-tt-admin caps"
   arch="$(uname -m)"; [ "$arch" = "aarch64" ] || fail "архитектура $arch, нужна aarch64"
   command -v unxz >/dev/null || fail "нет unxz (BusyBox)"
   need_d="$(jget data_bytes)"; need_t="$(jget tmp_bytes)"

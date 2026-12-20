@@ -76,9 +76,17 @@ special_probe() {
 # Range 0–65535: порог 16–20 КБ перекрыт, а большая страница на медленной связи не становится «закрытой».
 probe() {
   local r rc n=0 url="$1"
-  case "$1" in quic:*|media) special_probe "$1"; return;; esac
+  case "$1" in
+    quic:*|media) special_probe "$1"; return;;
+    https://discord.com/api/*|https://gateway.discord.gg/*)
+      local mode=discord-api ms
+      case "$1" in https://gateway.discord.gg/*) mode=discord-gateway;; esac
+      ms="$("$BIN/quic-probe" "$mode" 2>/dev/null)" || { echo 0; return; }
+      case "$ms" in ''|*[!0-9]*|??????*) echo 0;; *) echo "1 $ms";; esac
+      return;;
+  esac
   while :; do
-    r="$("$CURL" -4 -k -s -r 0-65535 -o /dev/null --local-port "$SPORTS" --max-time 8 -w '%{http_code} %{size_download}' "$1" 2>/dev/null)"; rc=$?
+    r="$("$CURL" -4 -k -s -r 0-65535 -o /dev/null --local-port "$SPORTS" --max-time 10 -w '%{http_code} %{size_download}' "$1" 2>/dev/null)"; rc=$?
     # 45 — не удалось занять порт диапазона (все в TIME_WAIT): подождать и повторить
     [ "$rc" -eq 45 ] && [ "$n" -lt 5 ] || break
     n=$((n + 1)); sleep 2
@@ -86,7 +94,7 @@ probe() {
   set -- $r
   case "$url" in
     *generate_204) [ "$rc" = 0 ] && [ "$1" = 204 ] && echo 1 || echo 0; return;;
-    *ytimg*|*discord.com/api/*|*www.youtube.com/*)
+    *ytimg*|*www.youtube.com/*)
       [ "$rc" = 0 ] && [ "$1" = 200 ] && [ "${2%.*}" -gt 0 ] && echo 1 || echo 0; return;;
   esac
   if [ "$rc" -eq 0 ] && [ "${1:-000}" != 000 ] && [ "$1" != 451 ]; then echo 1; else echo 0; fi
@@ -95,7 +103,8 @@ probe() {
 # Проверка целей по 4 параллельно. measure <all|yt>: RES="<открыто required> <открыто optional>".
 # Код 1 — прерывание (флаг stop). После каждой четвёрки файл состояния обновляется (признак жизни для панели).
 measure() {
-  local i=0 kind url pids="" f rq=0 op=0 ok label
+  local i=0 kind url pids="" f rq=0 op=0 ok label ms
+  LATENCY=0
   NEED=0; PARTS=""
   rm -rf "$W/p"; mkdir -p "$W/p"
   while read -r kind url; do
@@ -120,11 +129,14 @@ measure() {
   [ -f "$STOP" ] && return 1
   for f in "$W"/p/*; do
     [ -f "$f" ] || continue
-    read -r kind label ok <"$f"
+    read -r kind label ok ms <"$f"
     [ "$label" = other ] || PARTS="$PARTS,\"$label\":$ok"
     [ "$ok" = 1 ] || continue
+    if [ "$kind" = required ] && [ -n "$ms" ] && [ "$ms" -gt "$LATENCY" ]; then LATENCY="$ms"; fi
     if [ "$kind" = required ]; then rq=$((rq + 1)); else op=$((op + 1)); fi
   done
+  [ "$rq" = "$NEED" ] || LATENCY=0
+  if [ "$1" = discord ] && [ "$LATENCY" -gt 0 ]; then PARTS="$PARTS,\"discordReadyMs\":$LATENCY"; fi
   RES="$rq $op"
 }
 score() { echo $(($1 * 1000 + $2)); }   # больше required важнее любого числа optional
@@ -174,27 +186,39 @@ apply_wait() { # служба приняла заявку (файл заявки
 # pass <all|yt>: все стратегии из IDS → BEST_P, BEST_PS, BEST_PN; оценки — S_<id>
 pass() {
   local id s
-  BEST_P=""; BEST_PS=-1; BEST_PN=0
+  BEST_P=""; BEST_PS=-1; BEST_PN=0; BEST_MS=0
   for id in $IDS; do
     CUR="$id"; st running "Проверка стратегии $id"
     try "$id" "$1" || stopped
     DONE=$((DONE + 1))
     [ -n "$RES" ] || continue
     s="$(score $RES)"; eval "S_$id=$s"
-    if [ "$s" -gt "$BEST_PS" ]; then BEST_P="$id"; BEST_PS="$s"; BEST_PN="$(opened $RES)"; fi
+    if [ "$s" -gt "$BEST_PS" ] || { [ "$s" = "$BEST_PS" ] && [ "$LATENCY" -gt 0 ] && [ "$LATENCY" -lt "$BEST_MS" ]; }; then
+      BEST_P="$id"; BEST_PS="$s"; BEST_PN="$(opened $RES)"; BEST_MS="$LATENCY"
+    fi
   done
 }
 
 # apply_best <general|youtube> <all|yt> <контроль score>: применить BEST_P, перепроверить, при ухудшении — вернуть прежнюю.
 # Сообщения в zapret-test.json — без id стратегий (их видит пользователь), id — в журнале.
 # Код 0 — применено и подтверждено. Прежнюю вернуть не удалось — подбор завершается failed (applied=true).
+# Only replace a working Discord strategy on a repeatable, substantial speedup.
+faster() {
+  [ "$1" -gt 0 ] && [ "$2" -gt 0 ] && [ $(($1 + 150)) -le "$2" ] && [ $(($1 * 5)) -le $(($2 * 4)) ]
+}
 apply_best() {
   local s prev_s prev
-  [ -n "$BEST_P" ] && [ "$BEST_PS" -gt "$3" ] || return 1
+  [ -n "$BEST_P" ] || return 1
   prev="$(orig "$1")"
   [ "$prev" != "$BEST_P" ] || return 1
+  if [ "$BEST_PS" -le "$3" ]; then
+    [ "$1" = discord ] && [ "$BEST_PS" = "$3" ] && faster "$BEST_MS" "$4" || return 1
+    # Confirm the tie breaker before changing a functioning configuration.
+    try "$BEST_P" "$2" || stopped
+    [ -n "$RES" ] && [ "$(score $RES)" -ge "$BEST_PS" ] && faster "$LATENCY" "$4" || return 1
+  fi
   prev_s="$(eval "echo \${S_$prev:-}")"
-  [ -z "$prev_s" ] || [ "$BEST_PS" -gt "$prev_s" ] || return 1
+  [ -z "$prev_s" ] || [ "$BEST_PS" -gt "$prev_s" ] || { [ "$1" = discord ] && [ "$BEST_PS" = "$prev_s" ] && faster "$BEST_MS" "$4"; } || return 1
   set_choice "$1" "$BEST_P" || return 1
   APPLIED=true
   CUR="$BEST_P"; st running "Повторная проверка стратегии $BEST_P"
@@ -202,7 +226,7 @@ apply_best() {
   try "$BEST_P" "$2" || stopped
   s=-1; [ -n "$RES" ] && s="$(score $RES)"
   prev_s="$(eval "echo \${S_$prev:-}")"
-  if [ "$s" -lt "$BEST_PS" ] || [ "$s" -le "$3" ] || { [ -n "$prev_s" ] && [ "$s" -lt "$prev_s" ]; }; then
+  if [ "$s" -lt "$BEST_PS" ] || [ "$s" -lt "$3" ] || { [ "$s" = "$3" ] && ! faster "$LATENCY" "$4"; } || { [ -n "$prev_s" ] && [ "$s" -lt "$prev_s" ]; }; then
     mlog "подбор Zapret: $BEST_P при повторной проверке хуже — возврат к $prev"
     if ! zt_set "$1" "$prev" >/dev/null; then
       mlog "подбор Zapret: вернуть $1 = $prev не удалось; действует $BEST_P"
@@ -279,26 +303,28 @@ done <"$TARGETS"
 TOTAL=1; CUR=control; st running "Проверка без Zapret"
 GEN=""; CHANGED=""
 run_group() {
-  local field="$1" grp="$2" num="$3" baseline ctrl current result item opened_n parts
+  local field="$1" grp="$2" num="$3" baseline base_ms ctrl current result item opened_n parts
   [ "$num" -gt 0 ] || return 0
   CUR=control; st running "Проверка без Zapret"
   measure "$grp" || stopped
-  baseline="$(score $RES)"; ctrl="$(opened $RES)"
+  base_ms="$LATENCY"; baseline="$(score $RES)"; ctrl="$(opened $RES)"
   if [ "$field" = general ]; then CTRL_N="$ctrl"; fi
   current="$ctrl"
   if [ "${MITT_ZT_COMPARE:-1}" = 1 ]; then
     try active "$grp" || stopped
     [ -n "$RES" ] || { abort "Действующий способ не запустился"; exit 1; }
     current="$(opened $RES)"
-    [ "$(score $RES)" -le "$baseline" ] || baseline="$(score $RES)"
+    if [ "$(score $RES)" -gt "$baseline" ] || { [ "$(score $RES)" = "$baseline" ] && [ "$LATENCY" -lt "$base_ms" ]; }; then
+      baseline="$(score $RES)"; base_ms="$LATENCY"
+    fi
   fi
   opened_n="$current"; parts="$PARTS"
-  if [ "$field" = general ] || [ "$current" -lt "$num" ]; then
+  if [ "$field" = general ] || [ "$current" -lt "$num" ] || { [ "$field" = discord ] && [ "$LATENCY" -ge 1000 ]; }; then
     IDS="$(ctl zapret-list "$field")"
     TOTAL=$((TOTAL + $(echo $IDS | wc -w)))
     pass "$grp"
     if [ "$field" = general ]; then BEST_ID="$BEST_P"; BEST_N="$BEST_PN"; fi
-    if apply_best "$field" "$grp" "$baseline"; then
+    if apply_best "$field" "$grp" "$baseline" "$base_ms"; then
       opened_n="$BEST_PN"; parts="$PARTS"
       CHANGED="$CHANGED $field"
       result="$(printf '{"id":"%s","opened":%s,"total":%s,"control":%s}' "$BEST_P" "$BEST_PN" "$num" "$ctrl")"

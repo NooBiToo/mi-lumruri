@@ -36,9 +36,11 @@ const test = ref<ZapretTestState | null>(null)
 const testError = ref<string | null>(null)
 const fallback = ref<string[]>([])
 const catalog = ref('')
+const ecmStatus = ref('')
+let ecmRefresh: number | undefined
 const labels = computed<Record<string, string>>(() => ({
   home: 'YouTube', api: 'YouTube API', images: 'i.ytimg.com', cdn: 'redirector.googlevideo.com',
-  discordApi: 'Discord API', gateway: 'Discord Gateway',
+  discordApi: 'Discord API', gateway: 'Discord Gateway', discordReadyMs: 'Discord API + WebSocket',
   general: t('Другие сайты'), youtube: 'YouTube', discord: 'Discord', video: 'Google Video', quic: 'QUIC',
 }))
 let poll: number | undefined
@@ -49,6 +51,7 @@ async function readTest() {
   if (unmounted || !r.body.ok || !r.body.test) return
   fallback.value = r.body.fallback ?? []
   catalog.value = r.body.catalog ?? ''
+  ecmStatus.value = r.body.acceleration ?? ''
   const was = test.value?.state
   test.value = r.body.test
   const running = r.body.test.state === 'running' || r.body.requested
@@ -78,6 +81,25 @@ const result = computed(() => (test.value && (test.value.state === 'done' || tes
 const discord = ref(config.value?.zapret?.discord ?? AUTO)
 const video = ref(config.value?.zapret?.video ?? AUTO)
 const reserve = ref(config.value?.zapret?.vpn_fallback ?? false)
+const initial = config.value?.zapret?.acceleration
+const mode = ref<'stock' | 'compatible' | 'manual'>(initial?.mode ?? 'stock')
+const packets = ref(initial?.mode === 'manual' ? initial.packets : 12)
+const packetOptions = Array.from({ length: 63 }, (_, i) => i + 2)
+const accelerationModes = computed(() => [
+  { id: 'stock', label: t('Штатный') },
+  { id: 'compatible', label: t('Совместимый (рекомендуется)') },
+  { id: 'manual', label: t('Ручной') },
+])
+const accelerationHint = computed(() => {
+  if (ecmStatus.value === 'error') return t('Не удалось изменить ускорение. Проверьте диагностику.')
+  if (mode.value === 'stock') return t('Роутер сам решает, когда включить ускорение.')
+  if (ecmStatus.value === 'unsupported') return t('На этой прошивке настройка недоступна. Сохранённый режим не применяется.')
+  if (ecmStatus.value === 'external') return t('На роутере уже задано другое значение. Мы оставили его без изменений.')
+  if (ecmStatus.value === 'inactive' || !used.value || idle.value) return t('Настройка начнёт действовать при запуске Zapret.')
+  const count = mode.value === 'compatible' ? 12 : packets.value
+  return ecmStatus.value === String(count) ? t('Применено на роутере. Пакетов до ускорения — {n}.', { n: count })
+    : t('Пакетов до ускорения — {n}. Ждём подтверждения роутера.', { n: count })
+})
 const DISCORD_STRATEGIES = computed(discordStrategies)
 const VIDEO_STRATEGIES = computed(videoStrategies)
 const general = ref(config.value?.zapret?.strategy ?? AUTO)
@@ -90,6 +112,8 @@ function syncChoices(z?: ZapretConfig) {
   discord.value = z?.discord ?? AUTO
   video.value = z?.video ?? AUTO
   reserve.value = z?.vpn_fallback ?? false
+  mode.value = z?.acceleration?.mode ?? 'stock'
+  if (z?.acceleration?.mode === 'manual') packets.value = z.acceleration.packets
 }
 watch(() => config.value?.zapret, syncChoices)
 const GENERAL_STRATEGIES = computed(generalStrategies)
@@ -100,17 +124,26 @@ const pickedWhen = computed(() => when(test.value?.finished ?? test.value?.start
 const savingZapret = ref(false)
 async function chooseStrategy() {
   const z: ZapretConfig = {
+    ...(mode.value === 'compatible' ? { acceleration: { mode: 'compatible' as const } }
+      : mode.value === 'manual' ? { acceleration: { mode: 'manual' as const, packets: packets.value } } : {}),
     ...(discord.value !== AUTO ? { discord: discord.value } : {}),
     ...(video.value !== AUTO ? { video: video.value } : {}),
     ...(reserve.value ? { vpn_fallback: true } : {}),
     strategy: general.value, youtube: youtube.value, ...(quic.value !== AUTO ? { quic: quic.value } : {}) }
   const cur = config.value?.zapret
-  if ((cur?.discord ?? AUTO) === discord.value && (cur?.video ?? AUTO) === video.value &&
+  const sameMode = (cur?.acceleration?.mode ?? 'stock') === mode.value &&
+    (cur?.acceleration?.mode !== 'manual' || cur.acceleration.packets === packets.value)
+  if (sameMode && (cur?.discord ?? AUTO) === discord.value && (cur?.video ?? AUTO) === video.value &&
     !!cur?.vpn_fallback === reserve.value && (cur?.strategy ?? AUTO) === z.strategy && (cur?.youtube ?? AUTO) === z.youtube && (cur?.quic ?? AUTO) === (z.quic ?? AUTO)) return
   savingZapret.value = true
   const ok = await saveNow(() => saveZapret(z))
   savingZapret.value = false
   if (!ok) syncChoices(config.value?.zapret)
+  else if (!sameMode) {
+    ecmStatus.value = ''
+    clearTimeout(ecmRefresh)
+    if (!unmounted) ecmRefresh = window.setTimeout(() => void readTest(), 7000)
+  }
 }
 const strategyLocked = computed(() => running.value || savingZapret.value || saveStatus.tone === 'saving')
 function resetAuto() {
@@ -138,7 +171,7 @@ onMounted(() => {
   void readTest()
   refresh = window.setInterval(() => { if (!poll) void readTest() }, 30000)
 })
-onBeforeUnmount(() => { unmounted = true; clearInterval(poll); clearInterval(refresh); poll = undefined })
+onBeforeUnmount(() => { unmounted = true; clearTimeout(ecmRefresh); clearInterval(poll); clearInterval(refresh); poll = undefined })
 </script>
 
 <template>
@@ -150,6 +183,26 @@ onBeforeUnmount(() => { unmounted = true; clearInterval(poll); clearInterval(ref
         <p class="state__detail">{{ stateDetail }}</p>
       </div>
       <Button :label="t('Что обходить')" severity="secondary" variant="outlined" class="state__act" @click="emit('navigate', 'sites')" />
+    </div>
+
+    <div class="card">
+      <div>
+        <h2 class="card__title">{{ t('Аппаратное ускорение') }}</h2>
+        <p class="card__sub">{{ t('На прошивке 1.1.41 можно дать Zapret обработать первые пакеты до ускорения. Это влияет на все новые соединения и может увеличить нагрузку на роутер.') }}</p>
+      </div>
+      <div class="pick">
+        <div class="field">
+          <label for="zapret-acceleration" class="field__label">{{ t('Режим ускорения') }}</label>
+          <Select v-model="mode" input-id="zapret-acceleration" :options="accelerationModes" option-label="label"
+            option-value="id" class="pick__select" :disabled="strategyLocked" @change="chooseStrategy" />
+        </div>
+        <div v-if="mode === 'manual'" class="field">
+          <label for="zapret-packets" class="field__label">{{ t('Пакетов до ускорения (2–64)') }}</label>
+          <Select v-model="packets" input-id="zapret-packets" :options="packetOptions" class="pick__select"
+            :disabled="strategyLocked" @change="chooseStrategy" />
+        </div>
+      </div>
+      <p class="field__hint" role="status">{{ accelerationHint }}</p>
     </div>
 
     <div class="card">
@@ -230,7 +283,8 @@ onBeforeUnmount(() => { unmounted = true; clearInterval(poll); clearInterval(ref
         <div v-if="test?.checks && !running && test.state === 'done'" class="zapret__result">
           <div v-for="(row, key) in test.checks" :key="key">
             <strong>{{ labels[key] ?? key }} · </strong>
-            <span v-if="typeof row === 'number'">{{ row ? '✓' : '✗' }}</span>
+            <span v-if="key === 'discordReadyMs'">{{ row }} ms</span>
+            <span v-else-if="typeof row === 'number'">{{ row ? '✓' : '✗' }}</span>
             <span v-else>{{ row ? t('Успешно {n} из {total}, без обхода {control}', { n: row.opened, total: row.total, control: row.control }) : t('Нет данных для проверки') }}</span>
           </div>
         </div>

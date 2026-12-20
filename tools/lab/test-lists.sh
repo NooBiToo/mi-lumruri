@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Готовые списки сайтов (package/scripts/mitt-lists.sh) на штатном BusyBox ash 1.25.1 (ARM64 из образа RC06 1.1.38 под
+# Готовые списки сайтов (package/scripts/mitt-lists.sh) на штатном BusyBox ash 1.25.1 (ARM64 из образа RC06 под
 # qemu-user): sync из снимка релиза, update с заглушкой curl (MITT_CURL) и настоящим mi-tt-ctl ARM64 (category-check).
 # Нужен `bash tools/cargo.sh build --locked --release --target aarch64-unknown-linux-musl`.
 # Запуск — в WSL: bash tools/lab/test-lists.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-"$ROOT/tools/fw/prepare.sh" >/dev/null
-F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
+"$ROOT/tools/fw/prepare.sh" >/dev/null || exit 1
+source "$ROOT/tools/fw/stock.sh"
+F="$FW_ROOT"; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 CTL="$ROOT/controller/target/aarch64-unknown-linux-musl/release/mi-tt-ctl"
 [ -f "$CTL" ] || { echo "нет $CTL: bash tools/cargo.sh build --locked --release --target aarch64-unknown-linux-musl"; exit 2; }
 "$Q" "$CTL" category-check domain "$ROOT/package/lists/Services/youtube.lst" >/dev/null 2>&1 || { echo "$CTL устарел (нет category-check): пересоберите"; exit 2; }

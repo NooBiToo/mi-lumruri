@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Сведения об устройствах: (1) таблица производителей из настоящего oui.tar.gz прошивки RC06 1.1.38 распаковывается
+# Сведения об устройствах: (1) таблица производителей из настоящего oui.tar.gz прошивки RC06 распаковывается
 # штатным BusyBox ash/tar под qemu-user (devices_prepare); (2) mi-tt-ctl names-scan (ARM64 под qemu) в отдельном сетевом
 # пространстве находит имена: «Chromecast» отвечает на mDNS (legacy unicast), «телевизор» — на SSDP с описанием UPnP.
 # Нужен `bash tools/cargo.sh build --locked --release --target aarch64-unknown-linux-musl`. Запуск — в WSL.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-"$ROOT/tools/fw/prepare.sh" >/dev/null
-F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
+"$ROOT/tools/fw/prepare.sh" >/dev/null || exit 1
+source "$ROOT/tools/fw/stock.sh"
+F="$FW_ROOT"; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 CTL="$ROOT/controller/target/aarch64-unknown-linux-musl/release/mi-tt-ctl"
 [ -f "$CTL" ] || { echo "нет $CTL: bash tools/cargo.sh build --locked --release --target aarch64-unknown-linux-musl"; exit 2; }
 W="$(mktemp -d /tmp/mitt-devices.XXXXXX)"; [ -n "${KEEP:-}" ] && echo "каталог: $W" || trap 'rm -rf "$W"' EXIT

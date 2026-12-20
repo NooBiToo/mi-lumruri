@@ -6,7 +6,7 @@
 
 ![「概览」：路由器状态卡片、带通道速度的路由卡片，以及按小时和按设备的当日流量](docs/img/overview.png)
 
-**路由器：** 小米 BE7000（RC06），固件 1.1.38。无需刷机：软件包通过 SSH 安装到内部存储（约 4.5 MB），使用原厂的 iptables、ipset 和 dnsmasq 运行。
+**路由器：** 小米 BE7000（RC06），固件 1.1.41 和 1.1.38。无需刷机：软件包通过 SSH 安装到内部存储（0.21.0 版本约 6.8 MB），使用原厂的 iptables、ipset 和 dnsmasq 运行。
 
 **[安装与设置](docs/guide.zh-CN.md)** · [更新或回滚](docs/guide.zh-CN.md#更新与回滚) · [限制](docs/guide.zh-CN.md#限制) · [卸载](docs/guide.zh-CN.md#卸载) · [构建软件包](docs/build.md)（俄语）
 

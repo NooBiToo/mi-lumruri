@@ -1,5 +1,5 @@
 {
-  "revision": 2026122001,
+  "revision": 2026122002,
   "blobs": {
     "blob_quic_initial_www_google_com": "quic_initial_www_google_com.bin",
     "blob_quic_initial_www_google_com_2": "quic_initial_www_google_com_2.bin",
@@ -1561,6 +1561,539 @@
           ],
           "args": [
             "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d4",
+      "name": "Discord 4",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=multisplit:pos=1,sniext+1:seqovl=1"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d5",
+      "name": "Discord 5",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=multidisorder:pos=1,midsld"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d6",
+      "name": "Discord 6",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=multidisorder:pos=1,midsld,endhost-1"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d7",
+      "name": "Discord 7",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=multidisorder:pos=2,5,105,host+5,sld-1,endsld-5,endsld"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d8",
+      "name": "Discord 8",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--lua-desync=multidisorder:pos=1,host+2,midsld"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d9",
+      "name": "Discord 9",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=multisplit:pos=2:seqovl=681:seqovl_pattern=blob_stun"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d10",
+      "name": "Discord 10",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_ts=-600000:repeats=6",
+            "--lua-desync=fakedsplit:ip_id=zero:pattern=0x00:tcp_ts=-600000"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d11",
+      "name": "Discord 11",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_ts=-600000:repeats=8:tls_mod=rnd,dupsid,sni=www.google.com",
+            "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_stun"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d12",
+      "name": "Discord 12",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d13",
+      "name": "Discord 13",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=hostfakesplit:midhost=host-2:host=i2.photo.2gis.com:tcp_seq=0:tcp_ack=-66000:badsum"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d14",
+      "name": "Discord 14",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=tls_client_hello_clone:blob=cloned_tls:fallback=fake_default_tls",
+            "--lua-desync=fake:blob=cloned_tls:optional:tcp_seq=10000000:tcp_ack=-66000:repeats=2:tls_mod=rnd,dupsid,sni=fonts.google.com",
+            "--lua-desync=multidisorder:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d15",
+      "name": "Discord 15",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--in-range=x",
+            "--lua-desync=fake:blob=0x00000000:tcp_ts=-600000:ip_id=zero:repeats=11",
+            "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=7",
+            "--lua-desync=multisplit:pos=1,midsld-1,endhost-1:seqovl=717:seqovl_pattern=blob_tls_clienthello_www_google_com_2:ip_id=zero"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
           ]
         }
       ]
