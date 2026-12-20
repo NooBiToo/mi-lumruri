@@ -10,14 +10,14 @@ grep -Fq "option HARDWARE 'RC06'" "$version_file" &&
 stage=$(mktemp -d /tmp/mitt-install.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 cd "$stage"
-url=https://github.com/NooBiToo/mi-lumruri/releases/download/v0.20.0/mi-lumruri-ci-6b19c509ed86.tar
+url=https://github.com/NooBiToo/mi-lumruri/releases/download/v0.21.0/mi-lumruri-ci-ab1e20961926.tar
 if command -v curl >/dev/null; then
   curl -fL --retry 2 -o package.tar "$url"
 else
   wget -O package.tar "$url"
 fi
 digest=$(openssl dgst -sha256 package.tar)
-[ "${digest##* }" = 507970c07a4f1422fd0f881c87940444b5c87fdfb0fc315dac017594093275db ] ||
+[ "${digest##* }" = cbbb735cef8d8ab3b505367e0831679ac47ff0d553bc7f81a847e50a5f2e5006 ] ||
   { echo 'Package SHA-256 mismatch' >&2; exit 1; }
 tar xf package.tar
 rm package.tar
