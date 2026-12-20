@@ -1,7 +1,7 @@
 //! Каталог стратегий Zapret (zapret2, nfqws2) и аргументы nfqws2 по выбору из него.
 //! Стратегии взяты из StressOzz/Zapret-Manager (Apache-2.0, см. NOTICE): общая и YouTube — круговой режим
 //! (`circular` сам переключает стратегию для сайта, соединения с которым срываются) или одна из его групп;
-//! постоянные профили — Discord (TLS, discord.media, голос по UDP); YouTube по QUIC — отдельный выбор (вид `quic`).
+//! отдельные профили — Discord (TLS, discord.media, голос по UDP); YouTube по QUIC — отдельный выбор (вид `quic`).
 //! Блобы и списки хостов лежат рядом с nfqws2 (`--chdir` без пути = каталог программы).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +17,7 @@ pub const AUTO: &str = "auto";
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
+    pub revision: u64,
     /// Имя блоба в аргументах → файл.
     pub blobs: BTreeMap<String, String>,
     /// Список хостов (`youtube`, `discord`) → файл.
@@ -24,8 +25,6 @@ pub struct Catalog {
     /// Дополнительные Lua: сценарий подключается (`--lua-init`), только если аргумент стратегии вызывает `when`.
     #[serde(default)]
     pub extras: Vec<Extra>,
-    /// Постоянные профили: действуют при любом выборе стратегий.
-    pub always: Vec<ZProfile>,
     pub strategies: Vec<Strategy>,
 }
 
@@ -56,7 +55,8 @@ pub struct Strategy {
 pub enum Kind {
     General,
     Youtube,
-    /// YouTube по QUIC (UDP 443): профиль выбирается отдельно, подбор его не проверяет.
+    Discord,
+    Video,
     Quic,
 }
 
@@ -92,9 +92,75 @@ pub struct ZProfile {
     pub args: Vec<String>,
 }
 
+/// Принимаем только прямую HTTPS-ссылку на медиасегмент. Ссылки с
+/// signatureCipher требуют плеера, их пропускаем. Не сохраняем URL в журнале.
+pub fn media_url(body: &str) -> Option<String> {
+    let valid = |url: &str| {
+        let Some((host, query)) = url.strip_prefix("https://").and_then(|u| u.split_once("/videoplayback?")) else { return false };
+        host.ends_with(".googlevideo.com") && host.len() < 254 && !query.is_empty()
+            && host.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
+            && url.len() < 8192 && url.bytes().all(|c| c.is_ascii_graphic() && !b"{}[]\\\"".contains(&c))
+    };
+    if valid(body.trim()) { return Some(body.trim().to_owned()); }
+    body.split("\"url\":").skip(1).filter_map(|s| {
+        let mut d = serde_json::Deserializer::from_str(s.trim_start());
+        let url = String::deserialize(&mut d).ok()?;
+        (valid(&url) && !url.contains("mime=audio")).then_some(url)
+    }).next()
+}
+
+fn builtin() -> Catalog {
+    serde_json::from_str(include_str!("../data/zapret-strategies.json")).expect("каталог стратегий Zapret")
+}
+
+// Отдельный канал обновляет приёмы в уже известных профилях. Порты, файлы и
+// фильтры закреплены в программе, чтобы пакет подходил к установленным ресурсам.
+pub fn signed_catalog(path: &std::path::Path, key: &std::path::Path) -> Result<Catalog, String> {
+    use ed25519_compact::{PublicKey, Signature};
+    use data_encoding::HEXLOWER;
+    let read = |p: &std::path::Path| crate::api::read_limited(&p.to_string_lossy(), 256 * 1024).map_err(|e| e.to_string());
+    let key = read(key)?;
+    let hex = |s: &[u8]| HEXLOWER.decode(s.trim_ascii()).map_err(|_| "bad hex");
+    let pk = PublicKey::from_slice(&hex(&key)?).map_err(|_| "bad key")?;
+    let data = read(path)?;
+    if data.get(128) != Some(&b'\n') { return Err("bad envelope".into()); }
+    let sig = Signature::from_slice(&hex(&data[..128])?).map_err(|_| "bad signature")?;
+    pk.verify(&data[129..], &sig).map_err(|_| "bad signature")?;
+    let body = data[129..].strip_prefix(b"mi-lumruri-zapret-v1\n").ok_or("bad format")?;
+    let new: Catalog = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    let mut base = builtin();
+    if new.revision < base.revision || new.strategies.len() != base.strategies.len() { return Err("incompatible revision".into()); }
+    for (old, next) in base.strategies.iter_mut().zip(new.strategies) {
+        if old.kind != next.kind || old.id != next.id || old.profiles.len() != next.profiles.len() {
+            return Err("incompatible profiles".into());
+        }
+        for (dst, src) in old.profiles.iter_mut().zip(next.profiles) {
+            if dst.proto != src.proto || dst.ports != src.ports || dst.l7 != src.l7 || dst.hostlist != src.hostlist
+                || dst.hostlist_exclude != src.hostlist_exclude || src.args.is_empty() || src.args.len() > 128 {
+                return Err("incompatible filters".into());
+            }
+            for a in &src.args {
+                if !["--lua-desync=", "--payload=", "--in-range=", "--out-range="].iter().any(|k| a.starts_with(k))
+                    || a.len() > 1024 || a.contains(|c: char| !c.is_ascii_graphic() || "*?[]'\"\\$`/".contains(c))
+                    || blob_refs(a).any(|b| !base.blobs.contains_key(b) && b != "cloned_tls" && !b.starts_with("fake_default_") && !b.starts_with("0x")) {
+                    return Err("incompatible arguments".into());
+                }
+            }
+            dst.args = src.args;
+        }
+    }
+    base.revision = new.revision;
+    Ok(base)
+}
+
 pub fn catalog() -> &'static Catalog {
     static C: OnceLock<Catalog> = OnceLock::new();
-    C.get_or_init(|| serde_json::from_str(include_str!("../data/zapret-strategies.json")).expect("каталог стратегий Zapret"))
+    C.get_or_init(|| {
+        if let (Some(file), Some(key)) = (std::env::var_os("MI_TT_ZCAT"), std::env::var_os("MI_TT_ZKEY")) {
+            if let Ok(c) = signed_catalog(file.as_ref(), key.as_ref()) { return c; }
+        }
+        builtin()
+    })
 }
 
 impl Catalog {
@@ -106,7 +172,7 @@ impl Catalog {
 /// Проверка выбора: `None` — стратегия есть в каталоге и нужного вида, иначе код и сообщение.
 pub fn check(kind: Kind, id: &str) -> Option<(&'static str, String)> {
     let c = catalog();
-    if c.find(kind, id).is_some() {
+    if id == AUTO || c.find(kind, id).is_some() {
         None
     } else if c.strategies.iter().any(|s| s.id == id) {
         Some(("wrong_kind", format!("«{id}» — стратегия {}, а здесь нужна стратегия {}", what(if kind == Kind::General { Kind::Youtube } else { Kind::General }), what(kind))))
@@ -120,6 +186,8 @@ fn what(k: Kind) -> &'static str {
         Kind::General => "для всех сайтов",
         Kind::Youtube => "для YouTube",
         Kind::Quic => "для QUIC",
+        Kind::Discord => "для Discord",
+        Kind::Video => "для Google Video",
     }
 }
 
@@ -129,7 +197,8 @@ pub fn selected(cfg: &ZapretConfig) -> Vec<&'static ZProfile> {
     let c = catalog();
     // неизвестный выбор отклоняет проверка настроек; здесь на всякий случай — круговой режим
     let pick = |kind, id: &str| &c.find(kind, id).or_else(|| c.find(kind, AUTO)).expect("auto есть в каталоге").profiles;
-    c.always.iter().chain(pick(Kind::Youtube, &cfg.youtube)).chain(pick(Kind::Quic, &cfg.quic)).chain(pick(Kind::General, &cfg.strategy)).collect()
+    let video = c.find(Kind::Video, &cfg.video).into_iter().flat_map(|s| &s.profiles);
+    pick(Kind::Discord, &cfg.discord).iter().chain(video).chain(pick(Kind::Youtube, &cfg.youtube)).chain(pick(Kind::Quic, &cfg.quic)).chain(pick(Kind::General, &cfg.strategy)).collect()
 }
 
 /// Имена блобов в параметрах `--lua-desync` (`blob=`, `seqovl_pattern=`, `pattern=`).
@@ -152,15 +221,15 @@ pub fn candidates(kind: Kind) -> Vec<&'static str> {
     catalog().strategies.iter().filter(|s| s.kind == kind && s.id != AUTO && s.same_as.is_none()).map(|s| s.id.as_str()).collect()
 }
 
-/// Аргументы nfqws2 для проверки одной стратегии (подбор на роутере): постоянные TCP-профили (Discord) в том же
-/// порядке, что и в работе (`selected`), затем профили самой стратегии. Сайты Discord в работе обрабатывает
-/// постоянный профиль, а не проверяемая стратегия, — так они дают одинаковый результат для каждого кандидата.
-/// UDP-профилей и стратегии другого вида нет: проверочная очередь получает лишь TCP к портам 80 и 443.
-/// Круговой режим (`auto`) не проверяется: он переключается по неудачам и за один проход не измеряется.
+/// Для Discord на проверку идёт только выбранный кандидат, без перекрывающего auto.
 pub fn test_args(id: &str, qnum: u16) -> Result<Vec<String>, String> {
     let c = catalog();
     match c.strategies.iter().find(|s| s.id == id) {
-        Some(s) if s.id != AUTO => Ok(render_args(&c.always.iter().filter(|p| p.proto == Proto::Tcp).chain(&s.profiles).collect::<Vec<_>>(), qnum)),
+        Some(s) if s.id != AUTO => {
+            let prefix = c.find(Kind::Discord, AUTO).into_iter().flat_map(|d| &d.profiles)
+                .filter(|p| matches!(s.kind, Kind::Youtube | Kind::General) && p.proto == Proto::Tcp);
+            Ok(render_args(&prefix.chain(&s.profiles).collect::<Vec<_>>(), qnum))
+        },
         Some(_) => Err("круговой режим (auto) подбором не проверяется".into()),
         None => Err(format!("стратегии «{id}» нет в каталоге")),
     }
@@ -171,6 +240,9 @@ fn render_args(profiles: &[&ZProfile], qnum: u16) -> Vec<String> {
     let used: BTreeSet<&str> = profiles.iter().flat_map(|p| p.args.iter().flat_map(|a| blob_refs(a))).collect();
     let mut a: Vec<String> = vec![format!("--qnum={qnum}"), format!("--fwmark=0x{ZAPRET_DESYNC_MARK:x}"), "--chdir".into()];
     a.extend(["zapret-lib", "zapret-antidpi", "zapret-auto"].map(|l| format!("--lua-init=@{l}.lua.gz")));
+    if profiles.iter().any(|p| p.args.iter().any(|a| a.contains("=wssize_fixer:"))) {
+        a.push("--ipcache-hostname=1".into());
+    }
     // сценарии каталога подключаются только вместе с использующей их стратегией
     let mut extra: Vec<&str> = Vec::new();
     for e in &c.extras {
@@ -219,7 +291,7 @@ mod tests {
     #[test]
     fn catalog_is_consistent() {
         let c = catalog();
-        let profiles: Vec<&ZProfile> = c.always.iter().chain(c.strategies.iter().flat_map(|s| &s.profiles)).collect();
+        let profiles: Vec<&ZProfile> = c.strategies.iter().flat_map(|s| &s.profiles).collect();
         for p in &profiles {
             // блобы, которые профиль создаёт сам (tls_client_hello_clone:blob=…), объявлять не нужно
             let mut own = BTreeSet::new();
@@ -330,7 +402,50 @@ mod tests {
         assert!(v3.iter().any(|x| x.starts_with("--lua-desync=tls_client_hello_clone:blob=cloned_tls")));
         // загружаются только блобы выбранных профилей (cloned_tls создаёт сам профиль)
         let blobs: Vec<&str> = v3.iter().filter(|x| x.starts_with("--blob=")).map(String::as_str).collect();
-        assert_eq!(blobs, ["--blob=blob_quic_initial_www_google_com:@quic_initial_www_google_com.bin", "--blob=blob_tls_clienthello_www_google_com:@tls_clienthello_www_google_com.bin"]);
+        assert_eq!(blobs, ["--blob=blob_stun:@stun.bin", "--blob=blob_tls_clienthello_www_4pda_to:@tls_clienthello_www_4pda_to.bin", "--blob=blob_tls_clienthello_www_google_com:@tls_clienthello_www_google_com.bin"]);
+    }
+
+    #[test]
+    fn catalog_authenticates_body_and_rejects_bad_options() {
+        let kp = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(crate::auth::random_bytes::<32>()));
+        let path = std::env::temp_dir().join(format!("mi-zcat-{}", crate::auth::hex(&crate::auth::random_bytes::<8>())));
+        std::fs::create_dir(&path).unwrap();
+        let key = path.join("key");
+        let file = path.join("catalog");
+        std::fs::write(&key, crate::auth::hex(kp.pk.as_ref())).unwrap();
+        let sign = |body: &str| {
+            let msg = format!("mi-lumruri-zapret-v1\n{body}");
+            let sig = crate::auth::hex(kp.sk.sign(msg.as_bytes(), None).as_ref());
+            format!("{sig}\n{msg}")
+        };
+        let raw = include_str!("../data/zapret-strategies.json");
+        std::fs::write(&file, sign(raw)).unwrap();
+        assert_eq!(signed_catalog(&file, &key).unwrap().revision, builtin().revision);
+        std::fs::write(&file, sign(raw) + " ").unwrap();
+        assert!(signed_catalog(&file, &key).is_err());
+        std::fs::write(&file, sign(&raw.replace("--payload=", "--lua-init="))).unwrap();
+        assert!(signed_catalog(&file, &key).is_err());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn media_is_limited_to_cdn() {
+        assert!(media_url("https://badgooglevideo.com/videoplayback?a").is_none());
+        assert!(media_url("https://127.0.0.1@cdn.googlevideo.com/videoplayback?a").is_none());
+        assert_eq!(media_url(r#"{"url":"https://r1.googlevideo.com/videoplayback?a\u0026b"}"#).as_deref(), Some("https://r1.googlevideo.com/videoplayback?a&b"));
+    }
+
+    #[test]
+    fn independent_profiles() {
+        let z = ZapretConfig { video: "gv2".into(), discord: "d1".into(), ..Default::default() };
+        let a = nfqws2_args(&z, 200);
+        assert!(a.iter().any(|x| x.contains("wssize_fixer")));
+        assert!(a.iter().position(|x| x.ends_with("hosts-video.txt")).unwrap() < a.iter().position(|x| x.ends_with("hosts-youtube.txt")).unwrap());
+        for id in candidates(Kind::Discord) {
+            let args = test_args(id, 201).unwrap();
+            assert_eq!(args.iter().filter(|x| x.ends_with("hosts-discord.txt")).count(), 1);
+            assert!(!args.iter().any(|x| x.contains("circular")));
+        }
     }
 
     #[test]
@@ -350,7 +465,7 @@ mod tests {
     #[test]
     fn test_args_put_permanent_tcp_profiles_first() {
         // как в работе: постоянные TCP-профили (Discord) раньше проверяемой стратегии, UDP-профилей нет
-        let always: Vec<&ZProfile> = selected(&ZapretConfig::default()).into_iter().filter(|p| p.proto == Proto::Tcp && catalog().always.iter().any(|a| std::ptr::eq(a, *p))).collect();
+        let always: Vec<&ZProfile> = selected(&ZapretConfig::default()).into_iter().filter(|p| p.proto == Proto::Tcp && catalog().find(Kind::Discord, AUTO).unwrap().profiles.iter().any(|a| std::ptr::eq(a, *p))).collect();
         assert!(!always.is_empty() && always[0].hostlist.as_deref() == Some("discord"));
         for id in candidates(Kind::General).into_iter().chain(candidates(Kind::Youtube)) {
             let s = catalog().strategies.iter().find(|s| s.id == id).unwrap();

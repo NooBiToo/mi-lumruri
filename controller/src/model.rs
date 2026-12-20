@@ -327,6 +327,12 @@ pub struct ZapretConfig {
     /// Способ обхода для YouTube по QUIC (UDP 443): `auto` — по умолчанию или id QUIC-стратегии каталога.
     #[serde(skip_serializing_if = "is_auto")]
     pub quic: String,
+    #[serde(skip_serializing_if = "is_auto")]
+    pub discord: String,
+    #[serde(skip_serializing_if = "is_auto")]
+    pub video: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub vpn_fallback: bool,
 }
 
 #[allow(clippy::ptr_arg)] // сигнатура задана serde: skip_serializing_if получает &String
@@ -341,6 +347,9 @@ struct RawZapret {
     strategy: Option<String>,
     youtube: Option<String>,
     quic: Option<String>,
+    discord: Option<String>,
+    video: Option<String>,
+    vpn_fallback: Option<bool>,
     pos: Option<serde_json::Value>,
     tcp_ports: Option<serde_json::Value>,
 }
@@ -355,7 +364,7 @@ impl TryFrom<RawZapret> for ZapretConfig {
         if let Some(f) = [("pos", &r.pos), ("tcp_ports", &r.tcp_ports)].iter().find_map(|(n, v)| v.as_ref().map(|_| *n)) {
             return Err(format!("unknown field `{f}`, expected `strategy`, `youtube` or `quic`"));
         }
-        Ok(ZapretConfig { strategy: r.strategy.unwrap_or_else(auto), youtube: r.youtube.unwrap_or_else(auto), quic: r.quic.unwrap_or_else(auto) })
+        Ok(ZapretConfig { strategy: r.strategy.unwrap_or_else(auto), youtube: r.youtube.unwrap_or_else(auto), quic: r.quic.unwrap_or_else(auto), discord: r.discord.unwrap_or_else(auto), video: r.video.unwrap_or_else(auto), vpn_fallback: r.vpn_fallback.unwrap_or(false) })
     }
 }
 
@@ -365,7 +374,7 @@ fn auto() -> String {
 
 impl Default for ZapretConfig {
     fn default() -> Self {
-        ZapretConfig { strategy: auto(), youtube: auto(), quic: auto() }
+        ZapretConfig { strategy: auto(), youtube: auto(), quic: auto(), discord: auto(), video: auto(), vpn_fallback: false }
     }
 }
 

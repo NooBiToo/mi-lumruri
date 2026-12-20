@@ -406,6 +406,43 @@ fn set_base(d: &Destination) -> String {
     format!("{SET_PREFIX}{}", h.iter().take(6).map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+/// Только явные сервисы Zapret. Не переносим общие подсети CDN, пользовательские
+/// домены или исключения. Выключатель VPN и исходная область устройств сохраняются.
+pub fn fallback_services(cfg: &Config) -> Vec<&'static str> {
+    if !cfg.zapret.as_ref().is_some_and(|z| z.vpn_fallback) || cfg.profiles.is_empty()
+        || cfg.rules.iter().any(|r| r.id == "vpn-off")
+        || !cfg.rules.iter().any(|r| r.enabled && matches!(r.action, Action::DirectZapret)
+            && matches!(&r.destination, Destination::Group { id } if id == "zapret-sites")) {
+        return Vec::new();
+    }
+    ["discord", "youtube"].into_iter().filter(|name| {
+        let key = format!("svc-{name}");
+        cfg.categories.iter().any(|c| c.id == key && matches!(c.kind, CategoryKind::Domain))
+            && cfg.groups.iter().any(|g| g.id == "zapret-sites" && g.destinations.iter()
+                .any(|d| matches!(d, Destination::Category { id } if *id == key)))
+    }).collect()
+}
+
+fn effective_rules(cfg: &Config, active: &str) -> Vec<Rule> {
+    let services = fallback_services(cfg);
+    let mut rules = Vec::new();
+    for r in &cfg.rules {
+        if matches!(r.action, Action::DirectZapret) && matches!(&r.destination, Destination::Group { id } if id == "zapret-sites") {
+            for name in services.iter().filter(|name| active.lines().any(|n| n == **name)) {
+                if let Some(p) = cfg.profiles.iter().min_by_key(|p| p.tunnel) {
+                    rules.push(Rule {
+                        destination: Destination::Category { id: format!("svc-{name}") },
+                        action: Action::Profile { id: p.id.clone() },
+                        ..r.clone()
+                    });
+                }
+            }
+        }
+        rules.push(r.clone());
+    }
+    rules
+}
+
 pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered, Vec<Issue>> {
     let base = validate_config(cfg);
     if !base.is_empty() {
@@ -479,7 +516,8 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
     let mut tunnel_all: BTreeSet<(u8, SrcMatch)> = BTreeSet::new();
     let (mut exact_warned, mut v6_warned) = (false, false);
 
-    for r in evaluation_order(&cfg.rules) {
+    let active = std::env::var_os("MI_TT_ZFALLBACK").and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    for r in evaluation_order(&effective_rules(cfg, &active)) {
         let pos = cfg.rules.iter().position(|x| x.id == r.id).unwrap_or(0);
         let path = format!("rules[{pos}]");
         let srcs: Vec<SrcMatch> = match &r.source {

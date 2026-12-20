@@ -16,7 +16,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.19.0'
+const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.20.0'
 const OUT = args.includes('--out') ? args[args.indexOf('--out') + 1] : join(ROOT, 'out', 'package')
 const PKG = join(OUT, 'mi-lumruri')
 const DL = join(ROOT, '.tools', 'lab', 'dl')
@@ -70,8 +70,17 @@ if (!AWG_BIN) {
 }
 // модуль tgws (mi-tt-tgws): версия программы — меняется вместе с её кодом
 const TGWS_VER = '1.0.0'
-const ZAP = join(ROOT, '.tools', 'lab', 'zapret2', 'zapret2-v1.0.8')
+const ZAP = join(ROOT, '.tools', 'lab', 'zapret2', 'zapret2-v1.0.9')
 if (!existsSync(join(ZAP, 'binaries', 'linux-arm64', 'nfqws2'))) throw new Error('нет zapret2: tools/lab/fetch-zapret.sh')
+
+// Клиент QUIC не зависит от возможностей curl в штатной прошивке.
+const probe = join(tmp, 'quic-probe')
+const goDir = join(ROOT, '.tools', 'go')
+execFileSync('go', ['build', '-trimpath', '-ldflags=-s -w -buildid=', '-o', probe, '.'], {
+  cwd: join(ROOT, 'tools', 'quic-probe'), stdio: 'inherit',
+  env: { ...process.env, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: 'arm64', GOFLAGS: '-mod=readonly',
+    GOPATH: goDir, GOCACHE: join(goDir, 'cache'), GOMODCACHE: join(goDir, 'mod') },
+})
 
 // --- раскладка ---
 rmSync(PKG, { recursive: true, force: true })
@@ -91,6 +100,7 @@ function plain(src, rel) {
 const T = join(ROOT, 'controller', 'target', 'aarch64-unknown-linux-musl', 'release')
 // одна программа mi-tt вместо mi-tt-ctl, mi-tt-admin и mi-tt-dns (ссылки создаёт распаковка на роутере, mitt-lib.sh)
 xz(join(T, 'mi-tt'), 'payload/bin/mi-tt.xz', 'mi-tt')
+xz(probe, 'payload/bin/quic-probe.xz', 'quic-probe')
 xz(TT_BIN, 'payload/engines/trusttunnel_client.xz', 'trusttunnel_client')
 xz(join(ZAP, 'binaries', 'linux-arm64', 'nfqws2'), 'payload/engines/nfqws2.xz', 'nfqws2')
 for (const l of ['zapret-lib.lua.gz', 'zapret-antidpi.lua.gz', 'zapret-auto.lua.gz']) plain(join(ZAP, 'lua', l), `payload/engines/${l}`)
@@ -138,6 +148,10 @@ if (!existsSync(KEYF)) {
 const priv = createPrivateKey(readFileSync(KEYF))
 const pubHex = createPublicKey(priv).export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex')
 
+// Отдельный каталог для совместимых контроллеров. Подпись захватывает формат и ревизию.
+const strategyData = Buffer.from('mi-lumruri-zapret-v1\n' + JSON.stringify(CAT))
+writeFileSync(join(OUT, 'zapret-v1.catalog'), sign(null, strategyData, priv).toString('hex') + '\n' + strategyData)
+
 // --- модули: свой манифест и подпись тем же ключом; каталог — в основном пакете ---
 function moduleTar(name, version, bin, title, protocols, kinds) {
   const dir = join(OUT, `module-${name}`, 'module')
@@ -171,7 +185,7 @@ writeFileSync(join(PKG, 'payload', 'scripts', 'modules.json'), JSON.stringify(ca
 }
 files.sort((a, b) => a.path.localeCompare(b.path))
 const manifest = {
-  name: 'mi-lumruri', version: VERSION, target: 'rc06-1.1.38-aarch64', created: '2026-12-13', pubkey: pubHex, files,
+  name: 'mi-lumruri', version: VERSION, target: 'rc06-1.1.38-aarch64', created: '2026-12-20', pubkey: pubHex, files,
   data_bytes: files.reduce((s, f) => s + f.size, 0), tmp_bytes: files.reduce((s, f) => s + (f.unpacked_size ?? f.size), 0),
 }
 const mbytes = Buffer.from(JSON.stringify(manifest, null, 1) + '\n')

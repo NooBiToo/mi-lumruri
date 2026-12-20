@@ -70,7 +70,7 @@ export interface DnsConfig {
   tunnel_profile?: string
 }
 /** Выбор стратегий Zapret (controller/src/model.rs): `auto` — круговой режим, иначе id стратегии каталога. */
-export interface ZapretConfig { strategy: string; youtube: string; /** Способ для YouTube по QUIC; без поля — по умолчанию. */ quic?: string }
+export interface ZapretConfig { discord?: string; video?: string; vpn_fallback?: boolean; strategy: string; youtube: string; /** Способ для YouTube по QUIC; без поля — по умолчанию. */ quic?: string }
 /** Секреты профиля: поля без значения не меняются; пустая ссылка-подписка — удалить её. */
 export interface ProfileSecret { password?: string; subscription_url?: string; backup_password?: string; link?: string }
 
@@ -255,11 +255,15 @@ export interface ZapretTestState {
   /** Применена ли стратегия для всех сайтов (нет в файлах до 0.3.0). */
   general?: boolean
   /** Применённая стратегия YouTube: сколько целей YouTube открылось, из скольких и сколько без обхода. */
+  discord?: { id: string } | null
+  video?: { id: string } | null
+  quic?: { id: string } | null
+  checks?: Record<string, { opened: number; total: number; control: number } | 0 | 1 | null>
   youtube?: { id: string; opened: number; total: number; control?: number } | null
   applied?: boolean
   message?: string
 }
-export interface ZapretTestResponse { ok: boolean; test?: ZapretTestState; requested?: boolean; queued?: boolean; issues: Issue[]; error?: ApiError }
+export interface ZapretTestResponse { fallback?: string[]; catalog?: string; ok: boolean; test?: ZapretTestState; requested?: boolean; queued?: boolean; issues: Issue[]; error?: ApiError }
 
 /** Обновление из релизов GitHub (mitt-update.sh); время — unix-секунды, ключи — отпечатки (16 знаков). */
 export interface UpdateState {
@@ -420,7 +424,7 @@ export const api = {
   lists: () => call<ListsResponse>('/lists'),
   updateLists: () => call<ListsResponse>('/lists/update', json({})),
   zapretTest: () => call<ZapretTestResponse>('/zapret/test'),
-  startZapretTest: () => call<ZapretTestResponse>('/zapret/test', json({ mode: 'quick' })),
+  startZapretTest: (mode: 'quick' | 'catalog' = 'quick') => call<ZapretTestResponse>('/zapret/test', json({ mode })),
   /** Выбор способов обхода (раздел `zapret`) с проверкой ревизии. Заявку на применение контроллер здесь не ставит. */
   setZapret: (base_revision: string, zapret: ZapretConfig | null) => call<SaveResponse>('/zapret', json({ base_revision, zapret })),
   diag: () => call<DiagResponse>('/diag'),

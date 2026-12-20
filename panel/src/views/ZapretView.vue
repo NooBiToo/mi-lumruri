@@ -8,7 +8,7 @@ import Select from 'primevue/select'
 import { api, type ZapretCheck, type ZapretConfig, type ZapretTestState } from '../api'
 import { config, loadConfig, save, saveZapret, service, simple } from '../store'
 import { usesZapret, when, zapretIdle, zapretProgress, zapretResult } from '../status'
-import { AUTO, generalStrategies, youtubeStrategies, quicStrategies, pickedByTest } from '../zapret'
+import { AUTO, discordStrategies, videoStrategies, generalStrategies, youtubeStrategies, quicStrategies, pickedByTest } from '../zapret'
 import { saveNow, saveStatus } from '../autosave'
 import { t } from '../i18n'
 import Segmented from '../components/Segmented.vue'
@@ -34,22 +34,33 @@ const stateDetail = computed(() => {
 // ---- подбор способа ----
 const test = ref<ZapretTestState | null>(null)
 const testError = ref<string | null>(null)
+const fallback = ref<string[]>([])
+const catalog = ref('')
+const labels = computed<Record<string, string>>(() => ({
+  home: 'YouTube', api: 'YouTube API', images: 'i.ytimg.com', cdn: 'redirector.googlevideo.com',
+  discordApi: 'Discord API', gateway: 'Discord Gateway',
+  general: t('Другие сайты'), youtube: 'YouTube', discord: 'Discord', video: 'Google Video', quic: 'QUIC',
+}))
 let poll: number | undefined
+let refresh: number | undefined
 let unmounted = false
 async function readTest() {
   const r = await api.zapretTest()
   if (unmounted || !r.body.ok || !r.body.test) return
+  fallback.value = r.body.fallback ?? []
+  catalog.value = r.body.catalog ?? ''
   const was = test.value?.state
   test.value = r.body.test
   const running = r.body.test.state === 'running' || r.body.requested
+  if (r.body.requested) test.value = { ...test.value, state: 'running' }
   if (running && poll === undefined) poll = window.setInterval(() => void readTest(), 2000)
   if (!running && poll !== undefined) { clearInterval(poll); poll = undefined }
   // подбор мог сменить способ: перечитать настройки
-  if (was === 'running' && r.body.test.state !== 'running') await loadConfig()
+  if (was === 'running' && !running) await loadConfig()
 }
-async function startTest() {
+async function startTest(mode: 'quick' | 'catalog' = 'quick') {
   testError.value = null
-  const r = await api.startZapretTest()
+  const r = await api.startZapretTest(mode)
   if (unmounted) return
   if (r.status === 202 || r.status === 409) {
     test.value = { ...(test.value ?? {}), state: 'running', progress: undefined }
@@ -64,10 +75,23 @@ const progress = computed(() => {
 const result = computed(() => (test.value && (test.value.state === 'done' || test.value.state === 'failed') ? zapretResult(test.value) : null))
 
 // ---- ручной выбор способа: сохраняется сразу ----
+const discord = ref(config.value?.zapret?.discord ?? AUTO)
+const video = ref(config.value?.zapret?.video ?? AUTO)
+const reserve = ref(config.value?.zapret?.vpn_fallback ?? false)
+const DISCORD_STRATEGIES = computed(discordStrategies)
+const VIDEO_STRATEGIES = computed(videoStrategies)
 const general = ref(config.value?.zapret?.strategy ?? AUTO)
 const youtube = ref(config.value?.zapret?.youtube ?? AUTO)
 const quic = ref(config.value?.zapret?.quic ?? AUTO)
-watch(() => config.value?.zapret, (z) => { general.value = z?.strategy ?? AUTO; youtube.value = z?.youtube ?? AUTO; quic.value = z?.quic ?? AUTO })
+function syncChoices(z?: ZapretConfig) {
+  general.value = z?.strategy ?? AUTO
+  youtube.value = z?.youtube ?? AUTO
+  quic.value = z?.quic ?? AUTO
+  discord.value = z?.discord ?? AUTO
+  video.value = z?.video ?? AUTO
+  reserve.value = z?.vpn_fallback ?? false
+}
+watch(() => config.value?.zapret, syncChoices)
 const GENERAL_STRATEGIES = computed(generalStrategies)
 const YOUTUBE_STRATEGIES = computed(youtubeStrategies)
 const QUIC_STRATEGIES = computed(quicStrategies)
@@ -75,22 +99,29 @@ const picked = computed(() => pickedByTest(config.value?.zapret, test.value))
 const pickedWhen = computed(() => when(test.value?.finished ?? test.value?.started))
 const savingZapret = ref(false)
 async function chooseStrategy() {
-  const z: ZapretConfig = { strategy: general.value, youtube: youtube.value, ...(quic.value !== AUTO ? { quic: quic.value } : {}) }
+  const z: ZapretConfig = {
+    ...(discord.value !== AUTO ? { discord: discord.value } : {}),
+    ...(video.value !== AUTO ? { video: video.value } : {}),
+    ...(reserve.value ? { vpn_fallback: true } : {}),
+    strategy: general.value, youtube: youtube.value, ...(quic.value !== AUTO ? { quic: quic.value } : {}) }
   const cur = config.value?.zapret
-  if ((cur?.strategy ?? AUTO) === z.strategy && (cur?.youtube ?? AUTO) === z.youtube && (cur?.quic ?? AUTO) === (z.quic ?? AUTO)) return
+  if ((cur?.discord ?? AUTO) === discord.value && (cur?.video ?? AUTO) === video.value &&
+    !!cur?.vpn_fallback === reserve.value && (cur?.strategy ?? AUTO) === z.strategy && (cur?.youtube ?? AUTO) === z.youtube && (cur?.quic ?? AUTO) === (z.quic ?? AUTO)) return
   savingZapret.value = true
   const ok = await saveNow(() => saveZapret(z))
   savingZapret.value = false
-  if (!ok) { general.value = config.value?.zapret?.strategy ?? AUTO; youtube.value = config.value?.zapret?.youtube ?? AUTO; quic.value = config.value?.zapret?.quic ?? AUTO }
+  if (!ok) syncChoices(config.value?.zapret)
 }
 const strategyLocked = computed(() => running.value || savingZapret.value || saveStatus.tone === 'saving')
 function resetAuto() {
+  discord.value = AUTO
+  video.value = AUTO
   general.value = AUTO
   youtube.value = AUTO
   quic.value = AUTO
   void chooseStrategy()
 }
-const isAuto = computed(() => general.value === AUTO && youtube.value === AUTO && quic.value === AUTO)
+const isAuto = computed(() => video.value === AUTO && discord.value === AUTO && general.value === AUTO && youtube.value === AUTO && quic.value === AUTO)
 
 // ---- автопроверка по расписанию ----
 const CHECKS = computed(() => [{ value: 'off' as const, label: t('Выключена') }, { value: 'daily' as const, label: t('Раз в сутки') }, { value: 'weekly' as const, label: t('Раз в неделю') }])
@@ -103,8 +134,11 @@ watch(check, async (v) => {
   if (!ok) check.value = config.value?.schedule?.zapret_check ?? 'off'
 })
 
-onMounted(() => void readTest())
-onBeforeUnmount(() => { unmounted = true; clearInterval(poll); poll = undefined })
+onMounted(() => {
+  void readTest()
+  refresh = window.setInterval(() => { if (!poll) void readTest() }, 30000)
+})
+onBeforeUnmount(() => { unmounted = true; clearInterval(poll); clearInterval(refresh); poll = undefined })
 </script>
 
 <template>
@@ -148,6 +182,26 @@ onBeforeUnmount(() => { unmounted = true; clearInterval(poll); poll = undefined 
           <span class="field__hint">{{ picked.youtube ? t('Подобран автоматически {when}. ', { when: pickedWhen }) : '' }}{{ YOUTUBE_STRATEGIES.find((s) => s.id === youtube)?.desc }}</span>
         </div>
         <div class="field">
+          <label for="zapret-discord" class="field__label">{{ t('Для Discord') }}</label>
+          <Select v-model="discord" input-id="zapret-discord" :options="DISCORD_STRATEGIES" option-label="label" option-value="id"
+            :disabled="strategyLocked" scroll-height="22rem" class="pick__select" @change="chooseStrategy">
+            <template #option="{ option }">
+              <span class="opt"><span class="opt__label">{{ option.label }}</span><span class="opt__desc">{{ option.desc }}</span></span>
+            </template>
+          </Select>
+          <span class="field__hint">{{ DISCORD_STRATEGIES.find((s) => s.id === discord)?.desc }}</span>
+        </div>
+        <div class="field">
+          <label for="zapret-video" class="field__label">{{ t('Для видео Google Video') }}</label>
+          <Select v-model="video" input-id="zapret-video" :options="VIDEO_STRATEGIES" option-label="label" option-value="id"
+            :disabled="strategyLocked" scroll-height="22rem" class="pick__select" @change="chooseStrategy">
+            <template #option="{ option }">
+              <span class="opt"><span class="opt__label">{{ option.label }}</span><span class="opt__desc">{{ option.desc }}</span></span>
+            </template>
+          </Select>
+          <span class="field__hint">{{ VIDEO_STRATEGIES.find((s) => s.id === video)?.desc }}</span>
+        </div>
+        <div class="field">
           <label for="zapret-quic" class="field__label">{{ t('Для YouTube по QUIC') }}</label>
           <Select v-model="quic" input-id="zapret-quic" :options="QUIC_STRATEGIES" option-label="label" option-value="id"
             :disabled="strategyLocked" scroll-height="22rem" class="pick__select" @change="chooseStrategy">
@@ -155,7 +209,7 @@ onBeforeUnmount(() => { unmounted = true; clearInterval(poll); poll = undefined 
               <span class="opt"><span class="opt__label">{{ option.label }}</span><span class="opt__desc">{{ option.desc }}</span></span>
             </template>
           </Select>
-          <span class="field__hint">{{ QUIC_STRATEGIES.find((s) => s.id === quic)?.desc }} {{ t('QUIC — запасной путь YouTube по UDP. Если видео грузится плохо, а способ для YouTube не помогает, попробуйте другой способ QUIC. Подбор их не проверяет.') }}</span>
+          <span class="field__hint">{{ QUIC_STRATEGIES.find((s) => s.id === quic)?.desc }}</span>
         </div>
       </div>
     </div>
@@ -172,7 +226,14 @@ onBeforeUnmount(() => { unmounted = true; clearInterval(poll); poll = undefined 
           </div>
           <span class="hint">{{ test && zapretProgress(test) }}</span>
         </div>
-        <Button v-else :label="t('Подобрать способ')" class="self-start" @click="startTest" />
+        <Button v-else :label="t('Подобрать способ')" class="self-start" @click="startTest()" />
+        <div v-if="test?.checks && !running && test.state === 'done'" class="zapret__result">
+          <div v-for="(row, key) in test.checks" :key="key">
+            <strong>{{ labels[key] ?? key }} · </strong>
+            <span v-if="typeof row === 'number'">{{ row ? '✓' : '✗' }}</span>
+            <span v-else>{{ row ? t('Успешно {n} из {total}, без обхода {control}', { n: row.opened, total: row.total, control: row.control }) : t('Нет данных для проверки') }}</span>
+          </div>
+        </div>
         <div v-if="result && !running" :class="['zapret__result', { 'zapret__result--bad': test?.state === 'failed' }]">
           <strong v-if="result.summary">{{ result.summary }}</strong>
           <span>{{ result.message }}</span>
@@ -182,6 +243,21 @@ onBeforeUnmount(() => { unmounted = true; clearInterval(poll); poll = undefined 
       </template>
       <p v-else class="hint">{{ idle ?? t('Подбирать не на чем: обход блокировок сейчас не используется') }}</p>
 
+      <div class="zapret__check">
+        <span class="setrow__text">
+          <label class="setrow__title" for="zapret-reserve">{{ t('Резерв через VPN') }}</label>
+          <span class="setrow__desc">{{ t('Для Discord и YouTube с отметкой Zapret. Проверка каждые 3 минуты. После двух сбоев домены переходят на основной VPN, после двух успешных проверок возвращаются.') }}</span>
+          <span v-if="fallback.length" class="field__hint">{{ t('Сейчас через VPN') }} · {{ fallback.map(k => labels[k]).join(', ') }}</span>
+        </span>
+        <input id="zapret-reserve" v-model="reserve" type="checkbox" :disabled="strategyLocked || (!reserve && !config?.profiles.length)" @change="chooseStrategy" />
+      </div>
+      <div class="zapret__check">
+        <span class="setrow__text">
+          <span class="setrow__title">{{ t('Каталог способов') }} {{ catalog }}</span>
+          <span class="setrow__desc">{{ t('Обновляется отдельно от приложения. Роутер проверяет подпись каталога.') }}</span>
+        </span>
+        <Button :label="t('Обновить каталог')" severity="secondary" variant="outlined" :disabled="strategyLocked" @click="startTest('catalog')" />
+      </div>
       <div class="zapret__check">
         <span class="setrow__text">
           <span class="setrow__title">{{ t('Автопроверка способа') }}</span>

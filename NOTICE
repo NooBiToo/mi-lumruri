@@ -15,11 +15,12 @@ https://github.com/TrustTunnel/TrustTunnelClient, лицензия Apache Licens
   собран без изменений (Go, CGO_ENABLED=0, linux/arm64). Copyright (C) The WireGuard Authors, Amnezia; лицензия MIT.
   Исходный код: https://github.com/amnezia-vpn/amneziawg-go/tree/08fe3d33bbb116be09a6183d02609311b8b0c9e8
 
-nfqws2, Lua-библиотеки и блобы из zapret2 v1.0.8 (bol-van, лицензия MIT, без изменений): https://github.com/bol-van/zapret2
+nfqws2, Lua-библиотеки и блобы из zapret2 v1.0.9 (bol-van, лицензия MIT, без изменений): https://github.com/bol-van/zapret2
 
 Стратегии Zapret в controller/data/zapret-strategies.json взяты из проекта
 Zapret Manager (files/Zapret2/zapret2, коммит 18c008bc98329727d3b3676c24907e2b17463c6c)
-и переведены в формат каталога: группы кругового режима разделены на отдельные стратегии.
+и обновлены по 809317197618ab6f27765f4bcda6072bb23d5991 (Discord_fixed, discord_media_fixed, discord_udp, Yt).
+Они переведены в формат каталога: группы кругового режима разделены на отдельные стратегии.
 
   Zapret Manager
   Copyright 2026 StressOzz
@@ -80,3 +81,33 @@ Copyright 2021 The Onest Project Authors (https://github.com/simpals/onest), л�
 rustls-rustcrypto (MIT OR Apache-2.0, https://github.com/RustCrypto/rustls-rustcrypto) и криптографией RustCrypto,
 а также webpki-roots (CDLA-Permissive-2.0, https://github.com/rustls/webpki-roots) — корневые сертификаты из программы
 Mozilla CA. Полный перечень зависимостей Rust с версиями — controller/Cargo.lock, лицензия каждой указана в её пакете на crates.io.
+
+QUIC probe: golang.org/x/net, x/crypto and x/sys, Go Authors, BSD-3-Clause.
+Google Trust Services GTS Root R1/R3/R4 from the Mozilla CA trust store.
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

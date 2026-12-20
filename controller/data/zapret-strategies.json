@@ -1,4 +1,5 @@
 {
+  "revision": 2026122001,
   "blobs": {
     "blob_quic_initial_www_google_com": "quic_initial_www_google_com.bin",
     "blob_quic_initial_www_google_com_2": "quic_initial_www_google_com_2.bin",
@@ -14,42 +15,7 @@
     "blob_tls_clienthello_sochi_park": "tls_clienthello_sochi_park.bin",
     "blob_tls_clienthello_www_sferum_ru": "tls_clienthello_www_sferum_ru.bin"
   },
-  "hostlists": {"youtube": "zapret-hosts-youtube.txt", "discord": "zapret-hosts-discord.txt"},
-  "always": [
-    {
-      "proto": "tcp",
-      "ports": "443",
-      "l7": ["tls", "discord"],
-      "hostlist": "discord",
-      "args": [
-        "--payload=tls_client_hello",
-        "--in-range=-s5556",
-        "--lua-desync=circular:fails=3:maxtime=20:nld=2",
-        "--in-range=x",
-        "--lua-desync=fake:blob=fake_default_tls:tcp_flags_set=SYN:strategy=1",
-        "--lua-desync=multidisorder:pos=2,midsld:seqovl=1:seqovl_pattern=fake_default_tls:strategy=1",
-        "--lua-desync=fake:blob=fake_default_tls:badsum:tcp_seq=10000000:repeats=1:strategy=2",
-        "--lua-desync=multisplit:blob=fake_default_tls:badsum:tcp_ack=-66000:pos=2:nodrop:strategy=2:final"
-      ]
-    },
-    {
-      "proto": "tcp",
-      "ports": "2053,2083,2087,2096,8443",
-      "l7": ["tls"],
-      "args": [
-        "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:repeats=8:tcp_ts=-600000",
-        "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:repeats=8"
-      ]
-    },
-    {
-      "proto": "udp",
-      "ports": "19294-19344,50000-50100",
-      "l7": ["stun", "discord"],
-      "args": [
-        "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=6"
-      ]
-    }
-  ],
+  "hostlists": {"youtube": "zapret-hosts-youtube.txt", "discord": "zapret-hosts-discord.txt", "video": "zapret-hosts-video.txt"},
   "extras": [
     { "when": "quic_upgrade", "lua": "quic-upgrade.lua.gz" }
   ],
@@ -298,45 +264,46 @@
             "--in-range=-s5556",
             "--lua-desync=circular:fails=3:maxtime=20",
             "--in-range=x",
-            "--lua-desync=hostfakesplit:host=google.com:tcp_ts=-600000:strategy=1",
-            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=-10000:tcp_ack=-66000:badsum:strategy=2",
-            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=ggpht.com:strategy=2",
-            "--lua-desync=multisplit:pos=2,sld:seqovl=620:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=2",
-            "--lua-desync=multidisorder:pos=1,midsld:strategy=3",
-            "--lua-desync=tls_client_hello_clone:blob=cloned_tls:fallback=fake_default_tls:strategy=4",
-            "--lua-desync=fake:blob=cloned_tls:optional:tcp_seq=10000000:tcp_ack=-66000:repeats=2:tls_mod=rnd,dupsid,sni=fonts.google.com:strategy=4",
-            "--lua-desync=multidisorder:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=4",
-            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:strategy=5",
-            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=-10000:tcp_ack=-66000:strategy=5",
-            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:tls_mod=rnd,dupsid,sni=fonts.google.com:strategy=5",
-            "--lua-desync=multidisorder:pos=10,midsld:seqovl=336:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=5",
-            "--lua-desync=multisplit:pos=1,sniext+1:seqovl=1:strategy=6",
-            "--lua-desync=fakeddisorder:pos=method+2:tcp_md5:strategy=7",
-            "--lua-desync=tls_client_hello_clone:blob=cloned_tls:fallback=fake_default_tls:strategy=8",
-            "--lua-desync=fake:blob=cloned_tls:optional:tcp_ts=-600000:tls_mod=rnd,dupsid,sni=www.google.com:strategy=8",
-            "--lua-desync=hostfakesplit:ip_id=zero:host=www.google.com:altorder=1:tcp_ts=-600000:strategy=8",
-            "--lua-desync=hostfakesplit:host=google.com:tcp_ts=-600000:strategy=9",
-            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_ts=-600000:repeats=6:strategy=10",
-            "--lua-desync=fakedsplit:ip_id=zero:pattern=0x00:tcp_ts=-600000:strategy=10",
-            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_ts=-600000:repeats=8:strategy=11",
-            "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:ip_id=zero:strategy=11",
+            "--lua-desync=multidisorder:pos=1,host+2,midsld:strategy=1",
+            "--lua-desync=hostfakesplit:host=google.com:tcp_ts=-600000:strategy=2",
+            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=-10000:tcp_ack=-66000:badsum:strategy=3",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=ggpht.com:strategy=3",
+            "--lua-desync=multisplit:pos=2,sld:seqovl=620:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=3",
+            "--lua-desync=multidisorder:pos=1,midsld:strategy=4",
+            "--lua-desync=tls_client_hello_clone:blob=cloned_tls:fallback=fake_default_tls:strategy=5",
+            "--lua-desync=fake:blob=cloned_tls:optional:tcp_seq=10000000:tcp_ack=-66000:repeats=2:tls_mod=rnd,dupsid,sni=fonts.google.com:strategy=5",
+            "--lua-desync=multidisorder:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=5",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:strategy=6",
+            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=-10000:tcp_ack=-66000:strategy=6",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:tls_mod=rnd,dupsid,sni=fonts.google.com:strategy=6",
+            "--lua-desync=multidisorder:pos=10,midsld:seqovl=336:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=6",
+            "--lua-desync=multisplit:pos=1,sniext+1:seqovl=1:strategy=7",
+            "--lua-desync=fakeddisorder:pos=method+2:tcp_md5:strategy=8",
+            "--lua-desync=tls_client_hello_clone:blob=cloned_tls:fallback=fake_default_tls:strategy=9",
+            "--lua-desync=fake:blob=cloned_tls:optional:tcp_ts=-600000:tls_mod=rnd,dupsid,sni=www.google.com:strategy=9",
+            "--lua-desync=hostfakesplit:ip_id=zero:host=www.google.com:altorder=1:tcp_ts=-600000:strategy=9",
+            "--lua-desync=hostfakesplit:host=google.com:tcp_ts=-600000:strategy=10",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_ts=-600000:repeats=6:strategy=11",
+            "--lua-desync=fakedsplit:ip_id=zero:pattern=0x00:tcp_ts=-600000:strategy=11",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_ts=-600000:repeats=8:strategy=12",
             "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:ip_id=zero:strategy=12",
-            "--lua-desync=multisplit:pos=1,sniext+1:seqovl=1:strategy=13",
-            "--lua-desync=multisplit:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=14",
-            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=0:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=fonts.google.com:strategy=15",
-            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=0:tcp_ack=-66000:badsum:tls_mod=none:strategy=15",
-            "--lua-desync=fakeddisorder:pos=10,midsld:seqovl=336:seqovl_pattern=blob_tls_clienthello_gosuslugi_ru:pattern=blob_tls_clienthello_vk_com:tcp_seq=0:tcp_ack=-66000:badsum:strategy=15",
-            "--lua-desync=multidisorder:pos=7,sld+1:nodrop:strategy=16",
-            "--lua-desync=multidisorder:pos=1,midsld,endhost-1:strategy=17",
-            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:repeats=2:strategy=18",
-            "--lua-desync=fake:blob=fake_default_tls:tcp_seq=-10000:tcp_ack=-66000:repeats=2:tls_mod=rnd,dupsid,sni=www.google.com:strategy=18",
-            "--lua-desync=multisplit:pos=1,midsld:strategy=18",
-            "--lua-desync=multidisorder:pos=1,midsld:strategy=19",
-            "--lua-desync=multisplit:pos=1,2:seqovl=4:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=20",
-            "--lua-desync=multidisorder:pos=2,5,105,host+5,sld-1,endsld-5,endsld:strategy=21",
-            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=-10000:tcp_ack=-66000:badsum:strategy=22",
-            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=ggpht.com:strategy=22",
-            "--lua-desync=multisplit:pos=2,sld:seqovl=2108:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=22:final"
+            "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:ip_id=zero:strategy=13",
+            "--lua-desync=multisplit:pos=1,sniext+1:seqovl=1:strategy=14",
+            "--lua-desync=multisplit:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=15",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=0:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=fonts.google.com:strategy=16",
+            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=0:tcp_ack=-66000:badsum:tls_mod=none:strategy=16",
+            "--lua-desync=fakeddisorder:pos=10,midsld:seqovl=336:seqovl_pattern=blob_tls_clienthello_gosuslugi_ru:pattern=blob_tls_clienthello_vk_com:tcp_seq=0:tcp_ack=-66000:badsum:strategy=16",
+            "--lua-desync=multidisorder:pos=7,sld+1:nodrop:strategy=17",
+            "--lua-desync=multidisorder:pos=1,midsld,endhost-1:strategy=18",
+            "--lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:repeats=2:strategy=19",
+            "--lua-desync=fake:blob=fake_default_tls:tcp_seq=-10000:tcp_ack=-66000:repeats=2:tls_mod=rnd,dupsid,sni=www.google.com:strategy=19",
+            "--lua-desync=multisplit:pos=1,midsld:strategy=19",
+            "--lua-desync=multidisorder:pos=1,midsld:strategy=20",
+            "--lua-desync=multisplit:pos=1,2:seqovl=4:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=21",
+            "--lua-desync=multidisorder:pos=2,5,105,host+5,sld-1,endsld-5,endsld:strategy=22",
+            "--lua-desync=fake:blob=0x0F0F0F0F:tcp_seq=-10000:tcp_ack=-66000:badsum:strategy=23",
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=ggpht.com:strategy=23",
+            "--lua-desync=multisplit:pos=2,sld:seqovl=2108:seqovl_pattern=blob_tls_clienthello_www_google_com:strategy=23:final"
           ]
         }
       ]
@@ -1415,6 +1382,244 @@
             "--lua-desync=fake:blob=blob_quic_initial_www_google_com_2:repeats=2",
             "--lua-desync=fake:blob=blob_quic_initial_www_google_com_3:repeats=1",
             "--lua-desync=udplen:increment=32:pattern=0x00000000:min=1200:max=1300"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "auto",
+      "name": "Discord",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--payload=tls_client_hello",
+            "--in-range=-s5556",
+            "--lua-desync=circular:fails=3:maxtime=20:nld=2",
+            "--in-range=x",
+            "--lua-desync=fake:blob=blob_stun:tcp_seq=0:tcp_ack=-66000:badsum:strategy=1",
+            "--lua-desync=fakeddisorder:pos=1:pattern=blob_tls_clienthello_www_4pda_to:tcp_seq=0:tcp_ack=-66000:badsum:strategy=1",
+            "--lua-desync=fake:blob=fake_default_tls:tcp_flags_set=SYN:strategy=2",
+            "--lua-desync=multidisorder:pos=2,midsld:seqovl=1:seqovl_pattern=fake_default_tls:strategy=2",
+            "--lua-desync=fake:blob=fake_default_tls:badsum:tcp_seq=10000000:repeats=1:strategy=3",
+            "--lua-desync=multisplit:blob=fake_default_tls:badsum:tcp_ack=-66000:pos=2:nodrop:strategy=3:final"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d1",
+      "name": "Discord 1",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--payload=tls_client_hello",
+            "--lua-desync=fake:blob=blob_stun:tcp_seq=0:tcp_ack=-66000:badsum",
+            "--lua-desync=fakeddisorder:pos=1:pattern=blob_tls_clienthello_www_4pda_to:tcp_seq=0:tcp_ack=-66000:badsum"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_4pda_to:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=284:seqovl_pattern=blob_tls_clienthello_www_4pda_to:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_stun:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "name": "Discord 2",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--payload=tls_client_hello",
+            "--lua-desync=fake:blob=fake_default_tls:tcp_flags_set=SYN",
+            "--lua-desync=multidisorder:pos=2,midsld:seqovl=1:seqovl_pattern=fake_default_tls"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "name": "Discord 3",
+      "kind": "discord",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls",
+            "discord"
+          ],
+          "hostlist": "discord",
+          "args": [
+            "--payload=tls_client_hello",
+            "--lua-desync=fake:blob=fake_default_tls:badsum:tcp_seq=10000000:repeats=1",
+            "--lua-desync=multisplit:blob=fake_default_tls:badsum:tcp_ack=-66000:pos=2:nodrop"
+          ]
+        },
+        {
+          "proto": "tcp",
+          "ports": "2053,2083,2087,2096,8443",
+          "l7": [
+            "tls"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_tls_clienthello_www_google_com:repeats=8:tcp_ts=-600000",
+            "--lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=blob_tls_clienthello_www_google_com:repeats=8"
+          ]
+        },
+        {
+          "proto": "udp",
+          "ports": "19294-19344,50000-50100",
+          "l7": [
+            "stun",
+            "discord"
+          ],
+          "args": [
+            "--lua-desync=fake:blob=blob_quic_initial_www_google_com:repeats=6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yv42",
+      "name": "YouTube 42",
+      "kind": "youtube",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls"
+          ],
+          "hostlist": "youtube",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--lua-desync=multidisorder:pos=1,host+2,midsld"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gv1",
+      "name": "Google Video 1",
+      "kind": "video",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [
+            "tls"
+          ],
+          "hostlist": "video",
+          "args": [
+            "--out-range=-s34228",
+            "--payload=tls_client_hello",
+            "--lua-desync=multidisorder:pos=1,host+2,midsld"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gv2",
+      "name": "Google Video 2",
+      "kind": "video",
+      "profiles": [
+        {
+          "proto": "tcp",
+          "ports": "443",
+          "l7": [],
+          "hostlist": "video",
+          "args": [
+            "--payload=all",
+            "--lua-desync=wssize_fixer:wsize=1:scale=1",
+            "--payload=tls_client_hello",
+            "--lua-desync=multidisorder:pos=1,host+2,midsld"
           ]
         }
       ]

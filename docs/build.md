@@ -7,7 +7,7 @@ Workflow **BE7000 ARM64** (`.github/workflows/build.yml`) запускается
 1. Проверка сценариев роутера (`package/install.sh`, `package/scripts/*.sh`, `tools/device/*.sh`): `sh -n`, `tools/lint-sh.py` — конструкции, которых нет в штатном BusyBox ash 1.25.1 или которые ведут себя в нём иначе (например, дробный `sleep`, `[[ … ]]`, `echo -e`), и `shellcheck -s sh -S error`. Строку можно разрешить комментарием `# lint-sh: allow <причина>`.
 2. Тесты и сборка контроллера: `cargo test --locked`, `cargo build --locked --release --target aarch64-unknown-linux-musl` (Rust 1.100.0 из `controller/rust-toolchain.toml`).
 3. Тесты и сборка панели: `npm ci`, `npm test`, `npm run build`; затем сквозные тесты `npx playwright test` — собранная панель на HTTPS-стенде с настоящим контроллером (вход, настройки, языки, резервная копия).
-4. Загрузка zapret2 v1.0.8: `tools/lab/fetch-zapret.sh`.
+4. Загрузка zapret2 v1.0.9: `tools/lab/fetch-zapret.sh`.
 5. Пакет с подписью: `node tools/package.mjs --version ci-<первые 12 символов коммита> --key <ключ>`. Клиент TrustTunnel v1.3.0 для aarch64 скрипт скачивает сам.
 6. Проверка: `tools/test-install.py`, `mi-tt-admin release verify` для собранного пакета, `SHA256SUMS` в сводке запуска.
 
@@ -35,7 +35,7 @@ tools/cargo.sh build --release --locked --target aarch64-unknown-linux-musl
 node tools/package.mjs
 ```
 
-`cargo build` собирает программы `mi-tt-ctl`, `mi-tt-admin` и `mi-tt-dns` для разработки и тестов, а для пакета — `mi-tt`: те же три программы в одной, выбор по имени ссылки. Клиент TrustTunnel для ARM64 (v1.3.0, архив закреплён по SHA-256) `tools/package.mjs` скачивает сам в `.tools/lab/dl`. По умолчанию пакет получает версию 0.13.1, другую задаёт `--version`, другой ключ — `--key`. В `out/package/` появляются `mi-lumruri-<версия>.tar`, совместимая копия `mi-trusttunnel-<версия>.tar` (для обновления из панели 0.4), `SHA256SUMS` и отчёт `report-<версия>.json` с размерами файлов и SHA-256. Сборка воспроизводима: XZ и tar без времени и владельцев, подпись Ed25519 детерминирована. На роутер переносится **TAR**. [Инструкция для роутера](guide.md)
+`cargo build` собирает программы `mi-tt-ctl`, `mi-tt-admin` и `mi-tt-dns` для разработки и тестов, а для пакета — `mi-tt`: те же три программы в одной, выбор по имени ссылки. Клиент TrustTunnel для ARM64 (v1.3.0, архив закреплён по SHA-256) `tools/package.mjs` скачивает сам в `.tools/lab/dl`. Сборка проверочного клиента QUIC требует Go 1.27.0 и зависимостей из `tools/quic-probe/go.sum`. По умолчанию пакет получает версию 0.20.0, другую задаёт `--version`, другой ключ — `--key`. В `out/package/` появляются `mi-lumruri-<версия>.tar`, совместимая копия `mi-trusttunnel-<версия>.tar` (для обновления из панели 0.4), `SHA256SUMS` и отчёт `report-<версия>.json` с размерами файлов и SHA-256. Сборка воспроизводима: XZ и tar без времени и владельцев, подпись Ed25519 детерминирована. На роутер переносится **TAR**. [Инструкция для роутера](guide.md)
 
 ## Тесты
 

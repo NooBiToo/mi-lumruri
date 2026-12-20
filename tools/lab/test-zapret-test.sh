@@ -9,6 +9,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/tools/fw/prepare.sh" >/dev/null
 F=/tmp/mitt-fw/rootfs; Q="$ROOT/.tools/qemu/root/usr/bin/qemu-aarch64"
 W="$(mktemp -d /tmp/mitt-zt.XXXXXX)"; [ -n "${KEEP:-}" ] && echo "каталог: $W" || trap 'rm -rf "$W"' EXIT
+# WSL: запуск qemu с диска Windows искажает тайминги сценариев остановки.
+cp "$Q" "$W/qemu-aarch64"; Q="$W/qemu-aarch64"; chmod +x "$Q"
 FAIL=0
 ok() { echo "  ok   $*"; }
 bad() { echo "  FAIL $*"; FAIL=1; }
@@ -108,7 +110,7 @@ run() {
 bb() {
   local d="$W/$1"; shift
   timeout 300 env -i PATH="$SB" MITT_ROOT="$d/root" MITT_QUIET=1 MITT_CURL="$ST/curl" MITT_NFQWS="$ST/nfqws2" MITT_ZAPRET_TARGETS="$d/targets.txt" \
-    MITT_ZT_SETTLE=0 MITT_ZT_APPLY_WAIT=1 MITT_ZT_STOP_WAIT=4 MITT_ZT_RETRY_DELAYS="0 0" ZT="$d/zt" ZSTATE="$d/root/tmp/mi-lumruri/run" \
+    MITT_ZT_COMPARE=0 MITT_ZT_SETTLE=0 MITT_ZT_APPLY_WAIT=1 MITT_ZT_STOP_WAIT=4 MITT_ZT_RETRY_DELAYS="0 0" ZT="$d/zt" ZSTATE="$d/root/tmp/mi-lumruri/run" \
     "$Q" -L "$F" "$F/bin/busybox" ash "$@"
 }
 # служба: разбор остатка прерванного подбора (zt_recover из mitt-lib.sh)

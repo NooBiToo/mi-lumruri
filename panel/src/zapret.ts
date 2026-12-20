@@ -1,5 +1,5 @@
 // Готовые способы обхода блокировок (стратегии Zapret) для ручного выбора — названия и описания для людей.
-// id и порядок — как в каталоге контроллера (controller/data/zapret-strategies.json): общие v1–v10, YouTube yv1–yv41, QUIC q1–q13.
+// id и порядок — как в каталоге контроллера (controller/data/zapret-strategies.json): общие v1–v10, YouTube yv1–yv42, QUIC q1–q13.
 // Описания — по приёму из аргументов стратегии, коротко и без терминов nfqws2. Каталог поменялся — поменяйте и здесь.
 
 import type { ZapretConfig, ZapretTestState } from './api'
@@ -65,6 +65,7 @@ const youtubeDesc = () => [
   t('Серия подделок и перестановка частями'),
   t('Серия подделок, второе приветствие и разрез'),
   t('Серия подделок, чужое приветствие и разрез'),
+  t('Перестановка у начала имени сайта'),
 ]
 
 const quicDesc = () => [
@@ -93,7 +94,16 @@ export const youtubeStrategies = (): StrategyOption[] => [
   ...youtubeDesc().map((desc, i) => ({ id: `yv${i + 1}`, label: t('YouTube: способ {n}', { n: i + 1 }), desc })),
 ]
 
-/** Способы для YouTube по QUIC (UDP 443): выбираются вручную, подбор их не проверяет. */
+export const discordStrategies = (): StrategyOption[] => [
+  { id: AUTO, label: t('Автоматически'), desc: t('Автоматический выбор для Discord') },
+  ...['d1', 'd2', 'd3'].map((id, i) => ({ id, label: 'Discord ' + (i + 1), desc: [t('Поддельный пакет и разрез с перестановкой'), t('Разрез с перестановкой'), t('Поддельный пакет и простой разрез')][i]! })),
+]
+export const videoStrategies = (): StrategyOption[] => [
+  { id: AUTO, label: t('Как у YouTube'), desc: t('Использовать способ YouTube для видео') },
+  { id: 'gv1', label: 'Google Video 1', desc: t('Перестановка у начала имени сайта') },
+  { id: 'gv2', label: 'Google Video 2', desc: t('Изменение окна TCP в начале загрузки') },
+]
+
 export const quicStrategies = (): StrategyOption[] => [
   { id: AUTO, label: t('По умолчанию'), desc: t('Два поддельных пакета QUIC перед запросом') },
   ...quicDesc().map((desc, i) => ({ id: `q${i + 1}`, label: t('QUIC: способ {n}', { n: i + 1 }), desc })),

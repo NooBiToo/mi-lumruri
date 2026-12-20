@@ -432,7 +432,7 @@ pub fn validate_config(c: &Config) -> Vec<Issue> {
         check_dns(&mut issues, d);
     }
     if let Some(z) = &c.zapret {
-        for (path, kind, id) in [("zapret.strategy", Kind::General, &z.strategy), ("zapret.youtube", Kind::Youtube, &z.youtube), ("zapret.quic", Kind::Quic, &z.quic)] {
+        for (path, kind, id) in [("zapret.strategy", Kind::General, &z.strategy), ("zapret.youtube", Kind::Youtube, &z.youtube), ("zapret.quic", Kind::Quic, &z.quic), ("zapret.discord", Kind::Discord, &z.discord), ("zapret.video", Kind::Video, &z.video)] {
             if let Some((code, m)) = crate::zapret::check(kind, id) {
                 issues.push(Issue::new(path, code, m));
             }

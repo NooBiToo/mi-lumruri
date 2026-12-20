@@ -133,9 +133,17 @@ stop_changed() {
 }
 full_cycle() { # full_cycle <причина>
   if render_now; then
+    # Удалить устаревшие назначения после отключения резерва, сервиса или VPN.
+    if [ -f "$MI_TT_ZFALLBACK" ]; then
+      grep -Fx -f "$RENDER/zapret-watch" "$MI_TT_ZFALLBACK" >"$MI_TT_ZFALLBACK.keep" || :
+      mv -f "$MI_TT_ZFALLBACK.keep" "$MI_TT_ZFALLBACK"
+    fi
     if [ "$1" = panel-request ] && [ -d "$RENDER.prev" ]; then stop_changed; else engines_stop; fi
     engines_start
-    if admin_apply "$1"; then echo full >"$STATE/protection"; else admin_apply "$1-guard" --guard-only && echo guard >"$STATE/protection"; fi
+    if admin_apply "$1"; then
+      echo full >"$STATE/protection"
+      if [ -s "$MI_TT_ZFALLBACK" ]; then cp "$MI_TT_ZFALLBACK" "$STATE/zapret-vpn.txt"; else rm -f "$STATE/zapret-vpn.txt"; fi
+     else admin_apply "$1-guard" --guard-only && echo guard >"$STATE/protection"; fi
     # dnsmasq — после применения: наборы ipset, в которые он заносит адреса доменов, к этому моменту уже созданы
     dns_sync
   else
@@ -190,13 +198,23 @@ while [ -f "$STATE/service.wanted" ]; do
   # подбор стратегии Zapret — в фоне, один одновременно (заявку повторного нажатия панель не ставит, пока идёт подбор);
   # сценарий умер без итога (KILL, сбой) — вернуть прежние стратегии и пометить подбор failed
   pid_alive zapret-test || zt_service_recover
-  if [ -f "$STATE/zapret-test.request" ]; then
+  if [ -f "$STATE/zapret-test.request" ] && ! pid_alive zapret-test; then
+    mode=quick
+    grep -q '"mode": *"catalog"' "$STATE/zapret-test.request" && mode=catalog
     rm -f "$STATE/zapret-test.request"
-    pid_alive zapret-test || { start_bg zapret-test sh "$SCR/mitt-zapret-test.sh"; mlog "подбор стратегии Zapret запущен"; }
+    pid_alive zapret-test || { start_bg zapret-test sh "$SCR/mitt-zapret-test.sh" "$mode"; mlog "подбор стратегии Zapret запущен"; }
   elif ! pid_alive zapret-test && zt_check_due; then
     # автопроверка: тот же подбор, новый способ применяется, только если он лучше действующего
     date +%s >"$ETC/zapret-check.last" 2>/dev/null
     start_bg zapret-test sh "$SCR/mitt-zapret-test.sh"; mlog "автопроверка способа Zapret запущена"
+  fi
+  # Фоновая проверка и подбор используют одну и ту же очередь, строго по очереди.
+  if ! pid_alive zapret-test && [ -f "$RENDER/nfqws2.args" ] && grep -q '[a-z]' "$RENDER/zapret-watch" 2>/dev/null; then
+    now="$(date +%s)"
+    if [ "$now" -ge "${watch_next:-0}" ]; then
+      watch_next=$((now + 180))
+      start_bg zapret-test sh "$SCR/mitt-zapret-test.sh" watch
+    fi
   fi
   # готовые списки: проверка обновлений в фоне — раз в сутки и по заявке панели (цикл службы не ждёт загрузку)
   if [ -f "$STATE/lists-update.request" ] || lists_due; then

@@ -103,6 +103,7 @@ jobs:
             out/package/mi-lumruri-*.tar
             out/package/mi-trusttunnel-*.tar
             out/package/mitt-mod-*.tar
+            out/package/zapret-v1.catalog
             out/package/SHA256SUMS
             out/package/install.py
           if-no-files-found: error

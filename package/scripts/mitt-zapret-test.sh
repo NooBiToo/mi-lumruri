@@ -1,7 +1,7 @@
 #!/bin/sh
 # mi-lumruri: подбор стратегии Zapret одной кнопкой (заявка панели zapret-test.request, запускает служба в фоне).
 # Проверка идёт в стороне от клиентов: отдельный nfqws2 на очереди 201, запросы curl стока с портов 61000–61099
-# (план mi-tt-admin отправляет в очередь 201 только TCP с этих портов к портам 80 и 443). Сначала контроль без Zapret,
+# (план mi-tt-admin отправляет в очередь 201 TCP 80/443 и UDP 443 с этих портов). Сначала контроль без Zapret,
 # затем каждая стратегия; лучшая применяется, только если открыла больше контроля, и перепроверяется (хуже — откат).
 # Флаг $STATE/zapret-test.stop прерывает подбор; при прерывании прежние стратегии возвращаются (метка отката в $ETC —
 # её разбирают и служба, и следующий подбор, если сценарий убит). Итог — $STATE/zapret-test.json.
@@ -15,11 +15,12 @@ APPLY_WAIT="${MITT_ZT_APPLY_WAIT:-60}"  # секунд ожидания, пок�
 SPORTS=61000-61099                # = plan::ZAPRET_TEST_SPORTS
 OUT="$STATE/zapret-test.json"; STOP="$STATE/zapret-test.stop"; W="$RUN/zapret-test"; CFG="$ETC/config.json"
 
+MODE="${1:-quick}"
 mkdir -p "$STATE" "$LOG"
 lock_take zapret-test 1 || { mlog "подбор Zapret уже идёт"; exit 0; }
 # остаток прерванного подбора (метка отката) — сначала вернуть прежние стратегии; не вышло — нового подбора нет
 zt_recover || { lock_drop zapret-test; exit 1; }
-STARTED="$(date +%s)"; DONE=0; TOTAL=0; CUR=""; CTRL_N=0; NT=0; BEST_ID=""; BEST_N=0; APPLIED=false; GEN_APPLIED=false; YT=null; FINAL=""
+STARTED="$(date +%s)"; DONE=0; TOTAL=0; CUR=""; CTRL_N=0; NT=0; BEST_ID=""; BEST_N=0; APPLIED=false; GEN_APPLIED=false; YT=null; FINAL=""; DISCORD=null; VIDEO=null; QUIC=null; RESULTS=""; MEDIA=""
 rm -f "$STOP"; rm -rf "$W"; mkdir -p "$W"
 
 st() { # st <running|done|failed> <сообщение>; pid — по нему панель узнаёт, что сценарий ещё жив. general — применена ли
@@ -27,8 +28,8 @@ st() { # st <running|done|failed> <сообщение>; pid — по нему п
   local fin=null best=null
   [ "$1" = running ] || fin="$(date +%s)"
   [ -n "$BEST_ID" ] && best="{\"id\":\"$BEST_ID\",\"opened\":$BEST_N}"
-  printf '{"state":"%s","pid":%s,"started":%s,"finished":%s,"progress":{"done":%s,"total":%s,"current":"%s"},"control":{"opened":%s,"total":%s},"best":%s,"general":%s,"youtube":%s,"applied":%s,"message":"%s"}\n' \
-    "$1" "$$" "$STARTED" "$fin" "$DONE" "$TOTAL" "$CUR" "$CTRL_N" "$NT" "$best" "$GEN_APPLIED" "$YT" "$APPLIED" "$2" >"$OUT.t" && mv -f "$OUT.t" "$OUT"
+  printf '{"state":"%s","pid":%s,"started":%s,"finished":%s,"progress":{"done":%s,"total":%s,"current":"%s"},"control":{"opened":%s,"total":%s},"best":%s,"general":%s,"youtube":%s,"discord":%s,"video":%s,"quic":%s,"checks":{%s},"applied":%s,"message":"%s"}\n' \
+    "$1" "$$" "$STARTED" "$fin" "$DONE" "$TOTAL" "$CUR" "$CTRL_N" "$NT" "$best" "$GEN_APPLIED" "$YT" "$DISCORD" "$VIDEO" "$QUIC" "$RESULTS" "$APPLIED" "$2" >"$OUT.t" && mv -f "$OUT.t" "$OUT"
   [ "$1" = running ] || FINAL="$1"
 }
 nfq_stop() {
@@ -46,33 +47,72 @@ trap '[ -n "$FINAL" ] || abort "Подбор завершился с ошибк�
 trap '[ -n "$FINAL" ] || abort "Подбор остановлен; прежние настройки восстановлены"; exit 1' INT TERM
 stopped() { abort "Подбор прерван; настройки не изменены"; mlog "подбор Zapret прерван"; exit 0; }
 
-is_yt() { case "$1" in *youtube*|*googlevideo*) return 0;; esac; return 1; }
+group() {
+  case "$1" in
+    quic:*) echo quic;;
+    media) echo video;;
+    *discord*) echo discord;;
+    *youtube*|*googlevideo*|*ytimg*) echo yt;;
+    *) echo all;;
+  esac
+}
+
+# Успех QUIC означает, что действительно завершилось рукопожатие h3 с проверкой сертификата.
+# Проверка видео требует байты медиапотока. HTML, редиректы и generate_204 не подходят.
+special_probe() {
+  local r
+  case "$1" in
+    quic:*) "$BIN/quic-probe" "${1#quic:}" >/dev/null 2>&1 && echo 1 || echo 0;;
+    media)
+      r="$("$CURL" -4 -gs --local-port "$SPORTS" --max-time 10 --max-filesize 131072 -r 0-65535 -o /dev/null -w '%{http_code} %{size_download} %{content_type}' "$MEDIA" 2>/dev/null)" || { echo 0; return; }
+      set -- $r
+      case "$1:$3" in 20[06]:video/*) [ "${2%.*}" -ge 32768 ] && { echo 1; return; };; esac
+      echo 0;;
+  esac
+}
 
 # Одна цель → «1» (открыта) или «0». Открыта: curl завершился без ошибки и код ответа не 000 и не 451.
 # Ответ, оборванный на 16–20 КБ (блокировка по объёму), — ошибка curl (сброс или тайм-аут), то есть закрыта.
 # Range 0–65535: порог 16–20 КБ перекрыт, а большая страница на медленной связи не становится «закрытой».
 probe() {
-  local r rc n=0
+  local r rc n=0 url="$1"
+  case "$1" in quic:*|media) special_probe "$1"; return;; esac
   while :; do
-    r="$("$CURL" -k -s -r 0-65535 -o /dev/null --local-port "$SPORTS" --max-time 8 -w '%{http_code} %{size_download}' "$1" 2>/dev/null)"; rc=$?
+    r="$("$CURL" -4 -k -s -r 0-65535 -o /dev/null --local-port "$SPORTS" --max-time 8 -w '%{http_code} %{size_download}' "$1" 2>/dev/null)"; rc=$?
     # 45 — не удалось занять порт диапазона (все в TIME_WAIT): подождать и повторить
     [ "$rc" -eq 45 ] && [ "$n" -lt 5 ] || break
     n=$((n + 1)); sleep 2
   done
   set -- $r
+  case "$url" in
+    *generate_204) [ "$rc" = 0 ] && [ "$1" = 204 ] && echo 1 || echo 0; return;;
+    *ytimg*|*discord.com/api/*|*www.youtube.com/*)
+      [ "$rc" = 0 ] && [ "$1" = 200 ] && [ "${2%.*}" -gt 0 ] && echo 1 || echo 0; return;;
+  esac
   if [ "$rc" -eq 0 ] && [ "${1:-000}" != 000 ] && [ "$1" != 451 ]; then echo 1; else echo 0; fi
 }
 
 # Проверка целей по 4 параллельно. measure <all|yt>: RES="<открыто required> <открыто optional>".
 # Код 1 — прерывание (флаг stop). После каждой четвёрки файл состояния обновляется (признак жизни для панели).
 measure() {
-  local i=0 kind url pids="" f rq=0 op=0 ok
+  local i=0 kind url pids="" f rq=0 op=0 ok label
+  NEED=0; PARTS=""
   rm -rf "$W/p"; mkdir -p "$W/p"
   while read -r kind url; do
     case "$kind" in required|optional) ;; *) continue;; esac
-    [ "$1" = yt ] && ! is_yt "$url" && continue
+    [ "$(group "$url")" = "$1" ] || continue
+    [ "$kind" = required ] && NEED=$((NEED + 1))
+    label=other
+    case "$url" in
+      https://www.youtube.com/*) label=home;;
+      https://youtubei.googleapis.com/*) label=api;;
+      https://i.ytimg.com/*) label=images;;
+      https://redirector.googlevideo.com/*) label=cdn;;
+      https://discord.com/api/*) label=discordApi;;
+      https://gateway.discord.gg/*) label=gateway;;
+    esac
     i=$((i + 1))
-    (trap - EXIT INT TERM; echo "$kind $(probe "$url")" >"$W/p/$i") &
+    (trap - EXIT INT TERM; echo "$kind $label $(probe "$url")" >"$W/p/$i") &
     pids="$pids $!"
     if [ $((i % 4)) -eq 0 ]; then wait $pids; pids=""; [ -f "$STOP" ] && return 1; touch "$OUT"; fi
   done <"$TARGETS"
@@ -80,7 +120,9 @@ measure() {
   [ -f "$STOP" ] && return 1
   for f in "$W"/p/*; do
     [ -f "$f" ] || continue
-    read -r kind ok <"$f"; [ "$ok" = 1 ] || continue
+    read -r kind label ok <"$f"
+    [ "$label" = other ] || PARTS="$PARTS,\"$label\":$ok"
+    [ "$ok" = 1 ] || continue
     if [ "$kind" = required ]; then rq=$((rq + 1)); else op=$((op + 1)); fi
   done
   RES="$rq $op"
@@ -92,14 +134,21 @@ opened() { echo $(($1 + $2)); }
 try() { # try <id> <all|yt>
   local args
   RES=""
-  args="$(ctl zapret-args "$1")" || { mlog "подбор Zapret: нет аргументов для $1"; return 0; }
+  if [ "$1" = active ]; then args="$(ctl zapret-active "$CFG")"; else args="$(ctl zapret-args "$1")"; fi
+  [ -n "$args" ] || { mlog "подбор Zapret: нет аргументов для $1"; return 0; }
   # аргументы по одному в строке, без пробелов (каталог стратегий)
   # shellcheck disable=SC2086
   zapret_readable
   start_bg zapret-nfqws ${MITT_NFQWS_WRAP:-} "$NFQ" $args
   sleep "$SETTLE"
   if ! pid_alive zapret-nfqws; then mlog "подбор Zapret: nfqws2 со стратегией $1 не запустился"; nfq_stop; return 0; fi
+  if [ "$2" = discover ]; then
+    "$CURL" -4 -fs --max-time 10 --max-filesize 3145728 --local-port "$SPORTS" -o "$W/watch" 'https://www.youtube.com/watch?v=jNQXAC9IVRw' && MEDIA="$(ctl zapret-video "$W/watch")"
+    rm -f "$W/watch"
+    nfq_stop; return 0
+  fi
   measure "$2"; local rc=$?
+  pid_alive zapret-nfqws || RES=""
   nfq_stop
   return $rc
 }
@@ -143,6 +192,9 @@ apply_best() {
   local s prev_s prev
   [ -n "$BEST_P" ] && [ "$BEST_PS" -gt "$3" ] || return 1
   prev="$(orig "$1")"
+  [ "$prev" != "$BEST_P" ] || return 1
+  prev_s="$(eval "echo \${S_$prev:-}")"
+  [ -z "$prev_s" ] || [ "$BEST_PS" -gt "$prev_s" ] || return 1
   set_choice "$1" "$BEST_P" || return 1
   APPLIED=true
   CUR="$BEST_P"; st running "Повторная проверка стратегии $BEST_P"
@@ -150,7 +202,7 @@ apply_best() {
   try "$BEST_P" "$2" || stopped
   s=-1; [ -n "$RES" ] && s="$(score $RES)"
   prev_s="$(eval "echo \${S_$prev:-}")"
-  if [ "$s" -le "$3" ] || { [ -n "$prev_s" ] && [ "$s" -lt "$prev_s" ]; }; then
+  if [ "$s" -lt "$BEST_PS" ] || [ "$s" -le "$3" ] || { [ -n "$prev_s" ] && [ "$s" -lt "$prev_s" ]; }; then
     mlog "подбор Zapret: $BEST_P при повторной проверке хуже — возврат к $prev"
     if ! zt_set "$1" "$prev" >/dev/null; then
       mlog "подбор Zapret: вернуть $1 = $prev не удалось; действует $BEST_P"
@@ -162,47 +214,124 @@ apply_best() {
   return 0
 }
 
-# проверочная очередь есть в плане, только когда Zapret используется (рендер тогда пишет nfqws2.args)
-[ -f "$RENDER/nfqws2.args" ] || { st failed "Zapret не включён: подбор работает при «Напрямую с обходом блокировок (Zapret)»"; exit 0; }
-NT=0; NY=0
-while read -r kind url; do
-  case "$kind" in required|optional) NT=$((NT + 1)); is_yt "$url" && NY=$((NY + 1));; esac
-done <"$TARGETS"
-[ "$NT" -gt 0 ] || { st failed "Нет целей проверки"; exit 1; }
-IDS="$(ctl zapret-list general)"
-TOTAL=$((1 + $(echo $IDS | wc -w)))
-mlog "подбор Zapret: начат, целей $NT"
-
-# контроль: без nfqws2 на очереди 201 (пакеты проходят как есть — очередь с --queue-bypass)
-CUR=control; st running "Проверка без Zapret"
-measure all || stopped
-CTRL_S="$(score $RES)"; CTRL_N="$(opened $RES)"; DONE=1
-# YouTube-цели контроля: общий профиль их не касается (исключены списком хостов), их судьба решается отдельно
-measure yt || stopped
-YT_CTRL_S="$(score $RES)"; YT_CTRL_N="$(opened $RES)"
-
-pass all
-BEST_ID="$BEST_P"; BEST_N="$BEST_PN"
-GEN=""; apply_best general all "$CTRL_S" && { GEN="$BEST_P"; GEN_APPLIED=true; }
-
-YT_MSG=""
-if [ "$NY" -gt 0 ] && [ "$YT_CTRL_N" -lt "$NY" ]; then
-  IDS="$(ctl zapret-list youtube)"
-  TOTAL=$((TOTAL + $(echo $IDS | wc -w)))
-  pass yt
-  if apply_best youtube yt "$YT_CTRL_S"; then
-    YT="{\"id\":\"$BEST_P\",\"opened\":$BEST_PN,\"total\":$NY,\"control\":$YT_CTRL_N}"; YT_MSG="; YouTube — стратегия $BEST_P: $BEST_PN из $NY"
+# Каталог подписан тем же ключом, что пакет. До атомарной замены проверяем
+# совместимость, ревизию и запуск активного набора с файлами этой версии.
+if [ "$MODE" = catalog ]; then
+  CUR=catalog; st running "Обновление каталога Zapret"
+  file="$W/zapret-v1.catalog"
+  url="https://github.com/NooBiToo/mi-lumruri/releases/latest/download/zapret-v1.catalog"
+  if "$CURL" -fsSL --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize 262144 -o "$file" "$url" &&
+     rev="$(ctl zapret-catalog "$file" "$MI_TT_ZKEY")" &&
+     args="$(MI_TT_ZCAT="$file" ctl zapret-active "$CFG")" &&
+     "$NFQ" --dry-run $args >/dev/null 2>&1 &&
+     cp "$file" "$MI_TT_ZCAT.new" && mv -f "$MI_TT_ZCAT.new" "$MI_TT_ZCAT"; then
+    echo "$rev" >"$STATE/zapret-catalog.txt"
+    zt_apply_request
+    st done "Каталог Zapret обновлён"
+  else
+    rm -f "$MI_TT_ZCAT.new"
+    st failed "Каталог не загружен или не прошёл проверку"
   fi
+  exit 0
+fi
+
+if [ "$MODE" = watch ]; then
+  # Фоновая проверка не заменяет результат ручного подбора и не пишет настройки.
+  FINAL=watch
+  trap 'exit 1' INT TERM
+  [ -f "$RENDER/nfqws2.args" ] || exit 0
+  next="$W/next"; : >"$next"
+  for svc in discord youtube; do
+    grep -qx "$svc" "$RENDER/zapret-watch" || continue
+    grp=discord; [ "$svc" = youtube ] && grp=yt
+    on=0; grep -qx "$svc" "$MI_TT_ZFALLBACK" 2>/dev/null && on=1
+    try active "$grp" || exit 0
+    [ -n "$RES" ] || exit 0
+    set -- $RES
+    want="$NEED"
+    [ "$want" -gt 0 ] || exit 0
+    bad=0; [ "$1" -lt "$want" ] && bad=1
+    count="$RUN/zapret-$svc.count"
+    if [ "$bad" = "$on" ]; then rm -f "$count"
+    elif [ -f "$count" ] && [ "$(cat "$count")" = "$bad" ]; then
+      on="$bad"; rm -f "$count"
+    else echo "$bad" >"$count"; fi
+    [ "$on" = 0 ] || echo "$svc" >>"$next"
+  done
+  if [ "$(cat "$next")" != "$(cat "$MI_TT_ZFALLBACK" 2>/dev/null)" ]; then
+    mv -f "$next" "$MI_TT_ZFALLBACK" && zt_apply_request
+  fi
+  exit 0
+fi
+
+[ -f "$RENDER/nfqws2.args" ] || { st failed "Zapret не включён: подбор работает при «Напрямую с обходом блокировок (Zapret)»"; exit 0; }
+# У всех проходов свой контроль. Ни общий CDN, ни другой сервис не могут
+# улучшить балл кандидата. Для активного режима повторяем ту же пробу.
+NT=0; NY=0; ND=0; NQ=0; NV=0
+while read -r kind url; do
+  case "$kind" in required|optional) ;; *) continue;; esac
+  case "$(group "$url")" in
+    yt) NY=$((NY + 1));; discord) ND=$((ND + 1));; quic) NQ=$((NQ + 1));;
+    video) NV=1;; all) NT=$((NT + 1));;
+  esac
+done <"$TARGETS"
+[ $((NT+NY+ND+NQ+NV)) -gt 0 ] || { st failed "Нет целей проверки"; exit 1; }
+TOTAL=1; CUR=control; st running "Проверка без Zapret"
+GEN=""; CHANGED=""
+run_group() {
+  local field="$1" grp="$2" num="$3" baseline ctrl current result item opened_n parts
+  [ "$num" -gt 0 ] || return 0
+  CUR=control; st running "Проверка без Zapret"
+  measure "$grp" || stopped
+  baseline="$(score $RES)"; ctrl="$(opened $RES)"
+  if [ "$field" = general ]; then CTRL_N="$ctrl"; fi
+  current="$ctrl"
+  if [ "${MITT_ZT_COMPARE:-1}" = 1 ]; then
+    try active "$grp" || stopped
+    [ -n "$RES" ] || { abort "Действующий способ не запустился"; exit 1; }
+    current="$(opened $RES)"
+    [ "$(score $RES)" -le "$baseline" ] || baseline="$(score $RES)"
+  fi
+  opened_n="$current"; parts="$PARTS"
+  if [ "$field" = general ] || [ "$current" -lt "$num" ]; then
+    IDS="$(ctl zapret-list "$field")"
+    TOTAL=$((TOTAL + $(echo $IDS | wc -w)))
+    pass "$grp"
+    if [ "$field" = general ]; then BEST_ID="$BEST_P"; BEST_N="$BEST_PN"; fi
+    if apply_best "$field" "$grp" "$baseline"; then
+      opened_n="$BEST_PN"; parts="$PARTS"
+      CHANGED="$CHANGED $field"
+      result="$(printf '{"id":"%s","opened":%s,"total":%s,"control":%s}' "$BEST_P" "$BEST_PN" "$num" "$ctrl")"
+      case "$field" in
+        general) GEN="$BEST_P"; GEN_APPLIED=true;;
+        youtube) YT="$result";; discord) DISCORD="$result";; video) VIDEO="$result";; quic) QUIC="$result";;
+      esac
+    fi
+  fi
+  item="$(printf '"%s":{"opened":%s,"total":%s,"control":%s}' "$field" "$opened_n" "$num" "$ctrl")"
+  RESULTS="${RESULTS:+$RESULTS,}$item$parts"
+}
+DONE=1
+run_group general all "$NT"
+run_group discord discord "$ND"
+run_group youtube yt "$NY"
+if [ "$NV" = 1 ]; then
+  if [ -f "$RUN/zapret-video.url" ]; then MEDIA="$(ctl zapret-video "$RUN/zapret-video.url")"; fi
+  [ -n "$MEDIA" ] || try active discover
+  if [ -n "$MEDIA" ]; then run_group video video 1
+  else RESULTS="${RESULTS:+$RESULTS,}\"video\":null"; fi
+fi
+if [ "$NQ" -gt 0 ]; then
+  if [ -x "$BIN/quic-probe" ]; then run_group quic quic "$NQ"
+  else RESULTS="${RESULTS:+$RESULTS,}\"quic\":null"; fi
 fi
 CUR=""
-if [ -n "$GEN$YT_MSG" ]; then APPLIED=true; else APPLIED=false; fi
-if [ -n "$GEN" ]; then
-  st done "Применена стратегия $GEN: открылось $BEST_N из $NT, без Zapret — $CTRL_N$YT_MSG"
-elif [ -n "$YT_MSG" ]; then
-  st done "Для всех сайтов стратегия не изменена (без Zapret открылось $CTRL_N из $NT)$YT_MSG"
+if [ -n "$CHANGED" ]; then
+  APPLIED=true
+  if [ -n "$GEN" ]; then st done "Применена стратегия $GEN: открылось $BEST_N из $NT, без Zapret — $CTRL_N"
+  else st done "Подобраны способы для отдельных сервисов"; fi
 else
-  st done "Подходящей стратегии лучше, чем без Zapret, не нашлось"
+  APPLIED=false; st done "Подходящей стратегии лучше, чем без Zapret, не нашлось"
 fi
-# итог записан: применённое подтверждено, метка отката больше не нужна
 rm -f "$ZT_ROLLBACK"
-mlog "подбор Zapret: $(sed -n 's/.*"message":"\([^"]*\)".*/\1/p' "$OUT")"
+mlog "подбор Zapret завершён, применено: $CHANGED"

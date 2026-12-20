@@ -123,6 +123,7 @@ struct ZapretTest {
 #[serde(rename_all = "lowercase")]
 enum ZapretTestMode {
     Quick,
+    Catalog,
 }
 
 /// Сценарий подбора обновляет файл состояния не реже раза в минуту (после каждой четвёрки целей). Файл `running`,
@@ -836,7 +837,12 @@ pub fn handle(method: &str, path: &str, body: Option<&[u8]>, config_path: &str) 
         ("GET", "/zapret/test") => {
             // файл состояния пишет сценарий подбора (mitt-zapret-test.sh); до первого подбора — idle
             let st = std::fs::read(run_dir().join("zapret-test.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or(json!({ "state": "idle" }));
-            Response { status: 200, body: json!({ "ok": true, "test": st, "requested": run_dir().join("zapret-test.request").exists(), "issues": [] }) }
+            let read = |file: &str| std::fs::read_to_string(run_dir().join(file)).unwrap_or_default();
+            let vpn = read("zapret-vpn.txt");
+            let cat = read("zapret-catalog.txt");
+            Response { status: 200, body: json!({ "ok": true, "test": st,
+                "fallback": vpn.split_whitespace().filter(|s| matches!(*s, "youtube" | "discord")).collect::<Vec<_>>(),
+                "catalog": cat.trim(), "requested": run_dir().join("zapret-test.request").exists(), "issues": [] }) }
         }
         ("POST", "/zapret/test") => match parse_json::<ZapretTest>(b, "") {
             Ok(q) => {

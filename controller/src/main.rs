@@ -18,9 +18,9 @@ const USAGE: &str = "mi-tt-ctl — чтение, проверка и предп�
   mi-tt-ctl adblock-update <config.json> <list>      # проверить и атомарно заменить adblock.list рядом с настройками
   mi-tt-ctl category-update <config.json> <id> <list> # проверить и атомарно заменить categories/<id>.list
   mi-tt-ctl category-check <domain|ip> <list>        # проверить файл списка по виду, ничего не записывая
-  mi-tt-ctl zapret-list <general|youtube>            # кандидаты подбора стратегии Zapret (без auto), по строке
+  mi-tt-ctl zapret-list <general|youtube|discord|video|quic>            # кандидаты подбора стратегии Zapret (без auto), по строке
   mi-tt-ctl zapret-args <strategy-id>                # аргументы nfqws2 для проверки одной стратегии на очереди 201
-  mi-tt-ctl zapret-set <config.json> <general|youtube> <id>   # атомарно сменить выбор стратегии Zapret
+  mi-tt-ctl zapret-set <config.json> <general|youtube|discord|video|quic> <id>   # атомарно сменить выбор стратегии Zapret
   mi-tt-ctl zapret-get <config.json>                 # текущий выбор: строки «general <id>» и «youtube <id>»
   mi-tt-ctl cgi            # CGI для uhttpd (HTTPS): вход паролем и TOTP, затем /config, /preview, /rules
                            # MI_TT_CONFIG, MI_TT_ALLOWED_ORIGINS, MI_TT_AUTH_DIR, MI_TT_SESSION_DIR
@@ -74,6 +74,18 @@ pub fn main() -> ExitCode {
             Ok(v) => lines(v),
             Err(m) => { eprintln!("mi-tt-ctl: {m}"); ExitCode::from(2) }
         },
+        ["zapret-video", file] => match read_limited(file, 3 * 1024 * 1024).ok().and_then(|b| zapret::media_url(&String::from_utf8_lossy(&b))) {
+            Some(url) => lines([url]),
+            None => ExitCode::from(1),
+        },
+        ["zapret-catalog", file, key] => match zapret::signed_catalog(file.as_ref(), key.as_ref()) {
+            Ok(c) if c.revision >= zapret::catalog().revision => lines([c.revision.to_string()]),
+            _ => ExitCode::from(1),
+        },
+        ["zapret-active", cfg] => match read_limited(cfg, MAX_CONFIG_BYTES).ok().and_then(|b| serde_json::from_slice::<model::Config>(&b).ok()) {
+            Some(c) => lines(zapret::nfqws2_args(&c.zapret.unwrap_or_default(), mi_tt::plan::ZAPRET_TEST_QNUM)),
+            None => ExitCode::from(1),
+        },
         ["zapret-list", kind] => match zapret_kind(kind) {
             Some(k) => lines(zapret::candidates(k).into_iter().map(str::to_string)),
             None => usage(),
@@ -88,7 +100,7 @@ pub fn main() -> ExitCode {
         ["zapret-get", cfg] => match read_limited(cfg, MAX_CONFIG_BYTES).map_err(|m| m.to_string()).and_then(|b| api::parse_json::<model::Config>(&b, "config").map_err(|_| "настройки не разобраны".into())) {
             Ok(c) => {
                 let z = c.zapret.unwrap_or_default();
-                lines([format!("general {}", z.strategy), format!("youtube {}", z.youtube)])
+                lines([format!("general {}", z.strategy), format!("youtube {}", z.youtube), format!("discord {}", z.discord), format!("video {}", z.video), format!("quic {}", z.quic)])
             }
             Err(m) => {
                 eprintln!("mi-tt-ctl: {m}");
@@ -170,6 +182,9 @@ fn zapret_kind(k: &str) -> Option<zapret::Kind> {
     match k {
         "general" => Some(zapret::Kind::General),
         "youtube" => Some(zapret::Kind::Youtube),
+        "discord" => Some(zapret::Kind::Discord),
+        "video" => Some(zapret::Kind::Video),
+        "quic" => Some(zapret::Kind::Quic),
         _ => None,
     }
 }
@@ -183,11 +198,14 @@ fn zapret_set(cfg: &str, kind: zapret::Kind, id: &str) -> Response {
         Ok(b) => store::revision(&b),
         Err(m) => return Response::error(500, "unreadable", m),
     };
-    let field = if kind == zapret::Kind::General { "general" } else { "youtube" };
+    let field = format!("{kind:?}").to_lowercase();
     let mut previous = String::new();
     let r = store::update_config(p, &rev, MAX_CONFIG_BYTES, |c| {
         let z = c.zapret.get_or_insert_with(Default::default);
-        let slot = if kind == zapret::Kind::General { &mut z.strategy } else { &mut z.youtube };
+        let slot = match kind {
+            zapret::Kind::General => &mut z.strategy, zapret::Kind::Youtube => &mut z.youtube,
+            zapret::Kind::Discord => &mut z.discord, zapret::Kind::Video => &mut z.video, zapret::Kind::Quic => &mut z.quic,
+        };
         previous = std::mem::replace(slot, id.to_string());
         Ok("set")
     });
@@ -276,6 +294,7 @@ fn render_cmd(cfg: &str, secrets: &str, out: &str) -> Response {
                     .map(|a| a.join("\n") + "\n"), false))
                 // второй mi-tt-dns — для доменов туннеля; нужен, только когда туннель есть и в него идут домены
                 .and_then(|_| opt("dns-tunnel.args", tunnel_dns_args(&config, &r).map(|a| a.join("\n") + "\n"), false))
+                .and_then(|_| opt("zapret-watch", Some(render::fallback_services(&config).join("\n") + "\n"), false))
                 .and_then(|_| opt("schedule", Some(config.schedule.unwrap_or_default().file()), false))
                 // журнал трафика: файл и срок для службы (stats_sample); нет файла — журнал выключен
                 .and_then(|_| opt("history", config.history.as_ref().map(|h| format!("file={}\nmonths={}\n", mi_tt::history::file_for(&h.target), h.months)), false))

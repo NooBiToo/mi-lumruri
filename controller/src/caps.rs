@@ -46,6 +46,7 @@ pub const NF_QUEUE: &[Req] = &[
     r("NETFILTER_NETLINK_QUEUE", Some("nfnetlink_queue")),
     r("NETFILTER_XT_TARGET_NFQUEUE", Some("xt_NFQUEUE")),
     r("NETFILTER_XT_MATCH_MULTIPORT", Some("xt_multiport")),
+    r("NETFILTER_XT_CONNMARK", Some("xt_connmark")),
     r("NETFILTER_XT_MATCH_CONNBYTES", Some("xt_connbytes")),
 ];
 

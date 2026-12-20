@@ -287,6 +287,8 @@ fn gather_caps() -> Caps {
     c.netfilter.push(tool("утилита ipset", v.is_ok(), v.unwrap_or_else(|e| e).trim().to_string()));
     c.netfilter_queue.push(tool("iptables -j NFQUEUE --queue-bypass", help_has(&help("iptables", &["-j", "NFQUEUE", "-h"]), "--queue-bypass"), "цель NFQUEUE".into()));
     c.netfilter_queue.push(tool("iptables -m multiport", help_has(&help("iptables", &["-m", "multiport", "-h"]), "--dports"), "расширение multiport".into()));
+    c.netfilter_queue.push(tool("iptables -m connmark", help_has(&help("iptables", &["-m", "connmark", "-h"]), "--mark"), "расширение connmark".into()));
+    c.netfilter_queue.push(tool("iptables -j CONNMARK", help_has(&help("iptables", &["-j", "CONNMARK", "-h"]), "--set-xmark"), "цель CONNMARK".into()));
     c.netfilter_queue.push(tool("iptables -m connbytes", help_has(&help("iptables", &["-m", "connbytes", "-h"]), "--connbytes"), "расширение connbytes".into()));
     for (f, name) in [("bridge-nf-call-iptables", "IPv4"), ("bridge-nf-call-ip6tables", "IPv6")] {
         let v = fs::read_to_string(format!("/proc/sys/net/bridge/{f}")).unwrap_or_default();
@@ -424,7 +426,7 @@ fn build(a: &Args, d: &Desired) -> Result<Built, ExitCode> {
             "missing": Caps::missing(&caps.netfilter_physdev), "caps": caps })));
     }
     if (!d.spec.zapret_queue.is_empty() || d.spec.uses(Act::Zapret)) && !a.guard_only && !caps.netfilter_queue_ok {
-        return Err(out(2, json!({ "ok": false, "error": { "code": "capabilities", "message": "Zapret требует NFQUEUE, multiport и connbytes в ядре и iptables; ничего не изменено" },
+        return Err(out(2, json!({ "ok": false, "error": { "code": "capabilities", "message": "Zapret требует NFQUEUE, multiport, CONNMARK и connbytes в ядре и iptables; ничего не изменено" },
             "missing": Caps::missing(&caps.netfilter_queue), "caps": caps })));
     }
     Ok(Built { set: build_plan(&d.spec, &v6_prefixes(&d.spec), &bp, a.guard_only), caps })

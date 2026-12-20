@@ -585,3 +585,37 @@ fn domain_sets_beat_subnets_of_other_rules() {
     // домены обоих правил (в прежнем порядке), затем подсети
     assert_eq!(order, [("zapret".into(), "d".into()), ("tunnel".into(), "d".into()), ("zapret".into(), "n".into()), ("tunnel".into(), "n".into())], "{v}");
 }
+
+#[test]
+fn reserve_is_per_service_and_respects_vpn_off() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(rand_hex(8));
+    std::fs::create_dir_all(dir.join("categories")).unwrap();
+    let mut c = lab();
+    c["zapret"] = json!({"vpn_fallback":true});
+    c["categories"] = json!([{"id":"svc-discord","kind":"domain","name":"Discord"}]);
+    c["groups"] = json!([{"id":"zapret-sites","name":"Zapret","destinations":[
+        {"type":"category","id":"svc-discord"},{"type":"cidr","value":"104.16.0.0/12"},
+        {"type":"domain_suffix","value":"other.test"}]}]);
+    c["rules"][0]["action"] = json!({"type":"direct_zapret"});
+    c["rules"][0]["destination"] = json!({"type":"group","id":"zapret-sites"});
+    std::fs::write(dir.join("categories/svc-discord.list"), "discord.com\n").unwrap();
+    std::fs::write(dir.join("secrets.json"), secrets(&secret()).to_string()).unwrap();
+    let check = |cfg: &Value, active: &str| {
+        std::fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
+        std::fs::write(dir.join("reserve"), active).unwrap();
+        let o = Command::new(ctl()).current_dir(&dir).env("MI_TT_ZFALLBACK", dir.join("reserve"))
+            .args(["render","config.json","secrets.json",&rand_hex(5)]).output().unwrap();
+        let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert!(o.status.success(), "{v}");
+        v["policy"]["rules"].as_array().unwrap().iter().map(|r| {
+            assert_eq!(r["src"]["type"], "mac");
+            (r["act"].as_str().unwrap().to_string(), r["set"].as_str().unwrap().chars().last().unwrap())
+        }).collect::<Vec<_>>()
+    };
+    let normal = vec![("zapret".to_string(),'d'), ("zapret".to_string(),'n')];
+    assert_eq!(check(&c, "youtube"), normal);
+    assert_eq!(check(&c, "discord\n"), [("tunnel".into(),'d'), ("zapret".into(),'d'), ("zapret".into(),'n')]);
+    c["rules"].as_array_mut().unwrap().push(json!({"id":"vpn-off","enabled":false,"source":{"type":"lan"},
+        "destination":{"type":"group","id":"zapret-sites"},"action":{"type":"direct"}}));
+    assert_eq!(check(&c, "discord"), normal);
+}

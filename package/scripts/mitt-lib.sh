@@ -20,6 +20,8 @@ BIN="$RUN/bin"
 RENDER="$RUN/render"
 STATE="$RUN/run"
 LOG="$RUN/log"
+# Общий снимок для render, admin apply и проверки очереди 201.
+export MI_TT_ZCAT="$ETC/zapret-v1.catalog" MI_TT_ZKEY="$DATA/keys/release.pub" MI_TT_ZFALLBACK="$RUN/zapret-vpn"
 LEASES="${MITT_LEASES:-$R/tmp/dhcp.leases}"
 PANEL_PORT="${MITT_PANEL_PORT:-8443}"
 CGI_PORT=18081

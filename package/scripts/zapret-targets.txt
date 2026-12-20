@@ -1,14 +1,18 @@
 # Цели подбора стратегии Zapret (mitt-zapret-test.sh): «required|optional <адрес>», только http(s) на портах 80 и 443 —
 # проверочная очередь получает лишь такой трафик. Победитель — больше открытых required, при равенстве — optional.
-# Цели YouTube узнаются по имени (youtube, googlevideo): по ним решается, нужен ли проход по YouTube-стратегиям.
+# Отдельные группы для YouTube, Discord, медиасегмента и двух рукопожатий QUIC.
 # Хостинги и CDN — адреса проверки «TCP 16–20 КБ» проекта dpi-detector (Runnin4ik, MIT, tcp16.json и domains.txt);
 # Cloudflare, CDN77 и Fastly без имени сервера (SNI) не отвечают, для них — сайты на этих CDN.
-required https://www.youtube.com/robots.txt
+required https://www.youtube.com/
+required https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg
+required media
+required quic:www.youtube.com
+required quic:youtubei.googleapis.com
 required https://youtubei.googleapis.com/generate_204
 required https://redirector.googlevideo.com/generate_204
-required https://discord.com/
+required https://discord.com/api/v10/gateway
 required https://gateway.discord.gg/
-required https://updates.discord.com/
+optional https://updates.discord.com/
 optional https://91.98.156.82/
 optional https://5.161.249.234/
 optional https://cdnjs.cloudflare.com/

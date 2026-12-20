@@ -277,6 +277,9 @@ fn zapret_set_cli() {
     let o = Command::new(bin()).args(["zapret-get", c]).output().unwrap();
     assert_eq!(String::from_utf8(o.stdout).unwrap(), "general auto
 youtube yv2
+discord auto
+video auto
+quic auto
 ");
     // неизвестный id, стратегия другого вида и неизвестное поле — отказ, настройки не меняются
     let before = std::fs::read(&cfg).unwrap();
@@ -284,8 +287,13 @@ youtube yv2
     assert_eq!(code, 1, "{v}");
     assert_eq!(v["issues"][0]["code"], "unknown_strategy", "{v}");
     assert_eq!(run(&["zapret-set", c, "youtube", "v1"]).1["issues"][0]["code"], "wrong_kind");
-    assert_eq!(run(&["zapret-set", c, "video", "v1"]).0, 2);
+    assert_eq!(run(&["zapret-set", c, "video", "v1"]).1["issues"][0]["code"], "wrong_kind");
+    assert_eq!(run(&["zapret-set", c, "other", "v1"]).0, 2);
     assert_eq!(std::fs::read(&cfg).unwrap(), before);
+    for (field, id) in [("discord", "d1"), ("video", "gv2"), ("quic", "q5")] {
+        assert_eq!(run(&["zapret-set", c, field, id]).0, 0);
+        assert_eq!(z()[field], id);
+    }
 }
 
 #[test]

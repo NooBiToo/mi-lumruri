@@ -730,36 +730,51 @@ pub fn build_plan(spec: &PolicySpec, v6_lan_prefixes: &[String], bridge_ports: &
         p.insert(c);
     }
     if spec.uses(Act::Zapret) && !guard_only {
-        // первые пакеты соединений в сторону сервера: по ним nfqws2 видит рукопожатие, остальное идёт мимо очереди
-        let rows: Vec<Vec<String>> = spec
-            .zapret_queue
-            .iter()
-            .map(|q| {
-                let n = if q.proto == "udp" { QUEUE_PACKETS_UDP } else { QUEUE_PACKETS_TCP };
-                vec![
-                    s("-p"), q.proto.clone(), s("-m"), s("multiport"), s("--dports"), q.ports.replace('-', ":"),
-                    s("-m"), s("connbytes"), s("--connbytes"), format!("1:{n}"), s("--connbytes-mode"), s("packets"), s("--connbytes-dir"), s("original"),
-                    s("-j"), s("NFQUEUE"), s("--queue-num"), ZAPRET_QNUM.to_string(), s("--queue-bypass"),
-                ]
-            })
-            .collect();
+        // ctmark хранится на соединении, skb mark маршрутизации не изменяется.
+        // Метка ставится только после классификации LAN. Ответы видны circular,
+        // включая RST и первые данные сервера, но не весь поток скачивания.
+        let ct = fmt_mark(0x4000, 0x4000);
+        let mut rows = Vec::new();
+        let mut replies = Vec::new();
+        for port in &spec.zapret_queue {
+            let n = if port.proto == "udp" { QUEUE_PACKETS_UDP } else { QUEUE_PACKETS_TCP };
+            let ports = port.ports.replace('-', ":");
+            let mut out = vec![s("-p"), port.proto.clone(), s("-m"), s("multiport"), s("--dports"), ports.clone(),
+                s("-m"), s("connbytes"), s("--connbytes"), format!("1:{n}"), s("--connbytes-mode"), s("packets"), s("--connbytes-dir"), s("original")];
+            let mut tag = out.clone();
+            tag.extend([s("-j"), s("CONNMARK"), s("--set-xmark"), ct.clone()]);
+            rows.push(tag);
+            out.extend([s("-j"), s("NFQUEUE"), s("--queue-num"), ZAPRET_QNUM.to_string(), s("--queue-bypass")]);
+            rows.push(out);
+            replies.push(vec![s("-p"), port.proto.clone(), s("-m"), s("multiport"), s("--sports"), ports,
+                s("-m"), s("connmark"), s("--mark"), ct.clone(), s("-m"), s("connbytes"), s("--connbytes"), s("1:8"),
+                s("--connbytes-mode"), s("packets"), s("--connbytes-dir"), s("reply"),
+                s("-j"), s("NFQUEUE"), s("--queue-num"), ZAPRET_QNUM.to_string(), s("--queue-bypass")]);
+        }
         if !rows.is_empty() {
             let leaf = chain(false, m, 'Q', rows);
             let q = chain_name(&leaf);
             if let Some(rows) = classify(spec, bridge_ports, |r| (r.act == Act::Zapret).then(|| vec![s("-g"), q.clone()])) {
                 p.insert(leaf);
-                let c = chain(false, m, 'Z', rows);
+                replies.extend(rows);
+                let c = chain(false, m, 'Z', replies);
                 p.insert(Entry::Jump { v6: false, table: m.into(), from: "FORWARD".into(), chain: chain_name(&c) });
                 p.insert(c);
             }
         }
-        // проверочный трафик подбора стратегии: HTTP/HTTPS роутера с выделенных портов, кроме пакетов самого nfqws2
-        let c = chain(false, m, 'P', vec![vec![
-            s("-p"), s("tcp"), s("-m"), s("tcp"), s("--sport"), s(ZAPRET_TEST_SPORTS), s("-m"), s("multiport"), s("--dports"), s("80,443"), s("-m"), s("mark"), s("!"),
-            s("--mark"), fmt_mark(ZAPRET_DESYNC_MARK, ZAPRET_DESYNC_MARK), s("-j"), s("NFQUEUE"), s("--queue-num"), ZAPRET_TEST_QNUM.to_string(), s("--queue-bypass"),
-        ]]);
-        p.insert(Entry::Jump { v6: false, table: m.into(), from: "OUTPUT".into(), chain: chain_name(&c) });
-        p.insert(c);
+        // Только выделенные порты проб. UDP нужен для QUIC, не для DNS.
+        for (hook, letter, send) in [("OUTPUT", 'P', true), ("INPUT", 'I', false)] {
+            let rows = [("tcp", "80,443"), ("udp", "443")].into_iter().map(|(proto, ports)| {
+                let mut row = vec![s("-p"), s(proto), s("-m"), s(proto), s(if send { "--sport" } else { "--dport" }), s(ZAPRET_TEST_SPORTS),
+                    s("-m"), s("multiport"), s(if send { "--dports" } else { "--sports" }), s(ports)];
+                if send { row.extend([s("-m"), s("mark"), s("!"), s("--mark"), fmt_mark(ZAPRET_DESYNC_MARK, ZAPRET_DESYNC_MARK)]); }
+                row.extend([s("-j"), s("NFQUEUE"), s("--queue-num"), ZAPRET_TEST_QNUM.to_string(), s("--queue-bypass")]);
+                row
+            }).collect();
+            let c = chain(false, m, letter, rows);
+            p.insert(Entry::Jump { v6: false, table: m.into(), from: hook.into(), chain: chain_name(&c) });
+            p.insert(c);
+        }
     }
     if !spec.v6_block.is_empty() {
         let mut rows: Vec<Vec<String>> = Vec::new();
@@ -1459,7 +1474,9 @@ mod tests {
     fn zapret_queue_tcp_udp_with_connbytes() {
         let p = build_plan(&spec(), &[], &whole(), false);
         // вид `iptables -S` (iptables 1.6.2/1.8): --connbytes-mode печатается перед --connbytes-dir
-        let q: Vec<String> = chain_rows(&p, "mangle", 'Q').iter().map(|r| r.join(" ")).collect();
+        let replies = chain_rows(&p, "mangle", 'Z');
+        assert!(replies[..2].iter().all(|r| r.join(" ").contains("--connbytes-dir reply") && r.join(" ").contains("-m connmark --mark 0x4000/0x4000")));
+        let q: Vec<String> = chain_rows(&p, "mangle", 'Q').iter().filter(|r| r.iter().any(|a| a == "NFQUEUE")).map(|r| r.join(" ")).collect();
         assert_eq!(q, [
             "-p tcp -m multiport --dports 80,443 -m connbytes --connbytes 1:25 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num 200 --queue-bypass",
             "-p udp -m multiport --dports 443 -m connbytes --connbytes 1:5 --connbytes-mode packets --connbytes-dir original -j NFQUEUE --queue-num 200 --queue-bypass",
@@ -1467,7 +1484,7 @@ mod tests {
         // диапазоны каталога (a-b) — в записи multiport (a:b)
         let mut s = spec();
         s.zapret_queue = vec![QueueRule { proto: "udp".into(), ports: "443,19294-19344,50000-50100".into() }];
-        let q = chain_rows(&build_plan(&s, &[], &whole(), false), "mangle", 'Q')[0].join(" ");
+        let q = chain_rows(&build_plan(&s, &[], &whole(), false), "mangle", 'Q')[1].join(" ");
         assert!(q.starts_with("-p udp -m multiport --dports 443,19294:19344,50000:50100 -m connbytes --connbytes 1:5 "), "{q}");
     }
 
@@ -1475,11 +1492,13 @@ mod tests {
     fn test_queue_only_router_sports() {
         let p = build_plan(&spec(), &[], &whole(), false);
         let rows: Vec<String> = chain_rows(&p, "mangle", 'P').iter().map(|r| r.join(" ")).collect();
-        assert_eq!(rows, ["-p tcp -m tcp --sport 61000:61099 -m multiport --dports 80,443 -m mark ! --mark 0x40000000/0x40000000 -j NFQUEUE --queue-num 201 --queue-bypass"]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0], "-p tcp -m tcp --sport 61000:61099 -m multiport --dports 80,443 -m mark ! --mark 0x40000000/0x40000000 -j NFQUEUE --queue-num 201 --queue-bypass");
+        assert!(rows[1].contains("-p udp -m udp --sport 61000:61099 -m multiport --dports 443 "));
         // DNS (UDP и порт 53) в проверочную очередь не попадает ни при каком порте источника
         for r in chain_rows(&p, "mangle", 'P') {
             let at = |k: &str| r.iter().position(|w| w == k).and_then(|i| r.get(i + 1)).map(String::as_str);
-            assert_eq!(at("-p"), Some("tcp"), "{r:?}");
+            assert!(matches!(at("-p"), Some("tcp" | "udp")));
             let dports = at("--dports").expect("порты назначения заданы");
             assert!(dports.split(',').all(|x| x != "53" && x.split(':').count() == 1), "{r:?}");
         }

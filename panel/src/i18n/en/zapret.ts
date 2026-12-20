@@ -1,5 +1,22 @@
 // Zapret и диагностика (views/ZapretView.vue, zapret.ts, views/DiagView.vue, diag.ts)
 export default {
+  'Перестановка у начала имени сайта': 'Reorder at the start of the hostname',
+  'Автоматический выбор для Discord': 'Automatic selection for Discord',
+  'Как у YouTube': 'Same as YouTube',
+  'Использовать способ YouTube для видео': 'Use the YouTube method for video',
+  'Изменение окна TCP в начале загрузки': 'Adjust the initial TCP window',
+  'Другие сайты': 'Other sites',
+  'Для Discord': 'Discord',
+  'Для видео Google Video': 'Google Video streams',
+  'Успешно {n} из {total}, без обхода {control}': '{n} of {total} succeeded, {control} without bypass',
+  'Нет данных для проверки': 'No test data available',
+  'Резерв через VPN': 'VPN fallback',
+  'Для Discord и YouTube с отметкой Zapret. Проверка каждые 3 минуты. После двух сбоев домены переходят на основной VPN, после двух успешных проверок возвращаются.': 'Checks Discord and YouTube set to Zapret every 3 minutes. Domains switch to the primary VPN after two failures and return after two successful checks.',
+  'Сейчас через VPN': 'Currently via VPN',
+  'Каталог способов': 'Strategy catalog',
+  'Обновляется отдельно от приложения. Роутер проверяет подпись каталога.': 'Updates independently of the app. The router verifies the catalog signature.',
+  'Обновить каталог': 'Update catalog',
+  'Каталог обновлён': 'Catalog updated',
   // zapret.ts — каталог способов
   'Разрез первого пакета с маскировкой': 'First packet split with masking',
   'Поддельный пакет, затем разрез': 'Fake packet, then split',

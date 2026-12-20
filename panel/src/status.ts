@@ -250,8 +250,9 @@ export function zapretIdle(s: Simple | null): string | null {
 export function strategyLabel(z: ZapretConfig | undefined, test?: ZapretTestState | null): string {
   const general = z?.strategy ?? AUTO
   const youtube = z?.youtube ?? AUTO
-  if (general === AUTO && youtube === AUTO) return t('Автоматически (рекомендуется)')
-  const parts: string[] = []
+  const extras = [z?.discord, z?.video, z?.quic].filter((id): id is string => !!id && id !== AUTO)
+  if (!extras.length && general === AUTO && youtube === AUTO) return t('Автоматически (рекомендуется)')
+  const parts: string[] = extras.map(id => id.replace(/^d/, 'Discord ').replace(/^gv/, 'Google Video ').replace(/^q/, 'QUIC '))
   if (general !== AUTO) parts.push(strategyName('general', general))
   if (youtube !== AUTO) parts.push(strategyName('youtube', youtube))
   const p = pickedByTest(z, test)
@@ -276,6 +277,8 @@ export function zapretProgress(st: ZapretTestState): string {
  * способ для YouTube, цифры — прохода YouTube: результат для всех сайтов тогда не применялся.
  */
 export function zapretResult(st: ZapretTestState): { summary: string | null; message: string } {
+  if (st.progress?.current === 'catalog' && st.state === 'done') return { summary: null, message: t('Каталог обновлён') }
+  if (st.checks && st.state === 'done') return { summary: null, message: st.applied ? t('Лучший способ применён.') : t('Способа лучше, чем без обхода, не нашлось — оставлен прежний.') }
   const c = st.control
   const y = st.youtube
   const ytOnly = st.state === 'done' && st.applied && st.general === false && !!y
