@@ -220,7 +220,13 @@ for i in $(seq 60); do [ -f "$RN/lists.json" ] && break; sleep 1; done; cp "$RN/
 phase wan_up
 wan_on
 if wait_tunnel; then echo '{"tunnel":true}' >"$OUT/wan-up.json"; else echo '{"tunnel":false}' >"$OUT/wan-up.json"; fi
-probe W-tv tv; probe W-phone phone; cp_status wan; snapz full
+probe W-tv tv; probe W-phone phone
+# Traffic starts flowing before the service publishes its first full status.
+for i in $(seq 10); do
+  grep -q '"protection":"full"' "$RN/status.json" 2>/dev/null && break
+  sleep 1
+done
+cp_status wan; snapz full
 nsx router ip route show >"$OUT/routes.main.txt"; nsx router ip rule show >"$OUT/rules.all.txt"; nsx router ip link show >"$OUT/links.txt"
 
 # 2б) Zapret на настоящем ядре: остальной трафик LAN — «напрямую с Zapret»; план mi-tt-admin (цепочки Q, Z, P) применён
