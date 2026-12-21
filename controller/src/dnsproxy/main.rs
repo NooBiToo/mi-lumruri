@@ -2,9 +2,8 @@
 //!
 //! dnsmasq отправляет сюда вопросы для доменов, которые не идут через туннель (`server=127.0.0.1#порт`), прокси
 //! передаёт их выбранному серверу по DNS-over-HTTPS (HTTP/1.1, keep-alive) или DNS-over-TLS в постоянных соединениях.
-//! Сервер задаётся адресом IP, поэтому для запуска DNS не нужен. Если сервер недоступен (нет связи, блокировка или
-//! часы роутера после загрузки ещё неверные и сертификат не проходит проверку), вопрос уходит к DNS провайдера из
-//! resolv-файла: без этого роутер не смог бы ни синхронизировать часы, ни открыть ни одного сайта.
+//! IP задаются без DNS. При сбое используется либо второй DoH без открытого DNS, либо DNS провайдера
+//! из resolv-файла (прежний режим, в том числе для запуска до синхронизации часов).
 //! TLS — rustls с криптографией RustCrypto (чистый Rust, без C), корневые сертификаты — webpki-roots.
 //!
 //!   mi-tt-dns --listen 127.0.0.1:5453 --doh https://cloudflare-dns.com/dns-query --ip 1.1.1.1 --ip 1.0.0.1 \
@@ -13,13 +12,13 @@
 //!   mi-tt-dns --probe 127.0.0.1:5453 example.com   — один вопрос A, код возврата 0 при ответе
 //!   mi-tt-dns --version
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::OnceLock;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -58,16 +57,65 @@ struct Pool {
     idle: Mutex<Vec<BufReader<Tls>>>,
     /// Следующий адрес для нового соединения (по кругу при сбоях).
     next: AtomicU64,
+    fast_failover: bool,
 }
 
 #[derive(Default)]
 struct Stats {
     queries: AtomicU64,
-    upstream_ok: AtomicU64,
-    fallback: AtomicU64,
-    failed: AtomicU64,
-    last_ok: AtomicU64,
-    last_error: Mutex<String>,
+    history: Mutex<History>,
+}
+
+#[derive(Default)]
+struct History {
+    upstream_ok: u64,
+    last_ok: Option<u64>,
+    last_error: Option<String>,
+    last_error_at: Option<u64>,
+    last_backup_error: Option<String>,
+    last_route: Option<&'static str>,
+    totals: Failures,
+    // Не больше одной записи на секунду с ошибками. Часы роутера при старте могут перескочить после NTP.
+    recent: VecDeque<(u64, Failures)>,
+}
+
+#[derive(Default)]
+struct Failures {
+    backup: u64,
+    provider: u64,
+    failed: u64,
+}
+
+fn tick() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs()
+}
+
+impl History {
+    fn expire(&mut self, time: u64) {
+        while self.recent.front().is_some_and(|(t, _)| time.saturating_sub(*t) >= 3600) {
+            self.recent.pop_front();
+        }
+    }
+
+    fn failure(&mut self, time: u64) -> &mut Failures {
+        self.expire(time);
+        if self.recent.back().map(|(t, _)| *t) != Some(time) {
+            self.recent.push_back((time, Failures::default()));
+        }
+        &mut self.recent.back_mut().unwrap().1
+    }
+
+    fn hour(&mut self, time: u64) -> Failures {
+        self.expire(time);
+        let mut h = Failures::default();
+        for (_, f) in &self.recent {
+            h.backup += f.backup;
+            h.provider += f.provider;
+            h.failed += f.failed;
+        }
+        h
+    }
 }
 
 fn now() -> u64 {
@@ -75,9 +123,16 @@ fn now() -> u64 {
 }
 
 impl Pool {
-    fn connect(&self) -> Result<BufReader<Tls>, String> {
+    fn new(up: Upstream, fast_failover: bool) -> Self {
+        Pool { up, idle: Mutex::default(), next: AtomicU64::new(0), fast_failover }
+    }
+
+    fn connect(&self, started: Instant) -> Result<BufReader<Tls>, String> {
         let mut last = String::new();
         for a in connect_order(&self.up.addrs, self.next.fetch_add(1, Ordering::Relaxed) as usize) {
+            if self.fast_failover && started.elapsed() >= Duration::from_secs(2) {
+                return Err("timed out".into());
+            }
             match self.connect_to(a) {
                 Ok(s) => return Ok(s),
                 Err(e) => last = format!("{a}: {e}"),
@@ -88,12 +143,13 @@ impl Pool {
 
     fn connect_to(&self, a: SocketAddr) -> Result<BufReader<Tls>, String> {
         let tcp = if self.up.mark == 0 && self.up.device.is_none() {
-            TcpStream::connect_timeout(&a, CONNECT_TIMEOUT).map_err(|e| e.to_string())?
+            TcpStream::connect_timeout(&a, if self.fast_failover { Duration::from_millis(800) } else { CONNECT_TIMEOUT }).map_err(|e| e.to_string())?
         } else {
             connect_marked(a, self.up.mark, self.up.device.as_deref())?
         };
-        tcp.set_read_timeout(Some(IO_TIMEOUT)).ok();
-        tcp.set_write_timeout(Some(IO_TIMEOUT)).ok();
+        let timeout = if self.fast_failover { Duration::from_secs(2) } else { IO_TIMEOUT };
+        tcp.set_read_timeout(Some(timeout)).ok();
+        tcp.set_write_timeout(Some(timeout)).ok();
         tcp.set_nodelay(true).ok();
         let name = ServerName::try_from(self.up.host.clone()).map_err(|e| e.to_string())?;
         let conn = ClientConnection::new(self.up.tls.clone(), name).map_err(|e| e.to_string())?;
@@ -107,6 +163,7 @@ impl Pool {
 
     /// Вопрос серверу: сначала по готовому соединению, при сбое — по новому (соединение могло закрыться сервером).
     fn query(&self, q: &[u8]) -> Result<Vec<u8>, String> {
+        let started = Instant::now();
         let pooled = self.idle.lock().ok().and_then(|mut v| v.pop());
         if let Some(mut s) = pooled {
             if let Ok(r) = self.exchange(&mut s, q) {
@@ -114,7 +171,7 @@ impl Pool {
                 return Ok(r);
             }
         }
-        let mut s = self.connect()?;
+        let mut s = self.connect(started)?;
         let r = self.exchange(&mut s, q)?;
         self.put(s);
         Ok(r)
@@ -320,6 +377,7 @@ impl Pending {
 struct Proxy {
     pending: Pending,
     pool: Pool,
+    backup: Option<Pool>,
     fallback: Option<String>,
     stats: Stats,
 }
@@ -330,65 +388,79 @@ impl Proxy {
         if q.len() < 12 {
             return Vec::new();
         }
-        self.pending.resolve(q, || self.resolve(q))
+        self.pending.resolve(q, || self.resolve(q, |p| p.query(q), |file| fallback(file, q)))
     }
 
-    fn resolve(&self, q: &[u8]) -> Vec<u8> {
-        match self.pool.query(q) {
-            Ok(r) if r.len() >= 2 && r[..2] == q[..2] => {
-                self.stats.upstream_ok.fetch_add(1, Ordering::Relaxed);
-                self.stats.last_ok.store(now(), Ordering::Relaxed);
+    fn resolve(&self, q: &[u8], query: impl Fn(&Pool) -> Result<Vec<u8>, String>,
+               provider: impl FnOnce(&str) -> Result<Vec<u8>, String>) -> Vec<u8> {
+        let checked = |r: Vec<u8>| {
+            if r.len() < 12 || r[..2] != q[..2] || r[2] & 0x80 == 0 {
+                Err("сервер вернул чужой ответ".to_string())
+            } else if r[3] & 15 == 2 {
+                Err("SERVFAIL".to_string())
+            } else {
+                Ok(r) // NXDOMAIN и отказы фильтра — ответы, их не обходим.
+            }
+        };
+        let error = match query(&self.pool).and_then(checked) {
+            Ok(r) => {
+                let mut h = self.stats.history.lock().unwrap();
+                h.upstream_ok += 1;
+                h.last_ok = Some(now());
+                h.last_route = Some("primary");
                 return r;
             }
-            Ok(_) => self.note("сервер вернул чужой ответ".into()),
-            Err(e) => self.note(e),
-        }
-        if let Some(f) = &self.fallback {
-            if let Ok(r) = fallback(f, q) {
-                self.stats.fallback.fetch_add(1, Ordering::Relaxed);
-                return r;
+            Err(e) => e,
+        };
+        let at = now();
+        // В режиме второго DoH даже его отказ не должен приводить к открытому запросу.
+        let result = if let Some(backup) = &self.backup {
+            query(backup).and_then(checked)
+        } else if let Some(file) = &self.fallback {
+            if error == "SERVFAIL" { Err(error.clone()) } else { provider(file).and_then(checked) }
+        } else {
+            Err(error.clone())
+        };
+        let mut h = self.stats.history.lock().unwrap();
+        h.last_error = Some(error);
+        h.last_error_at = Some(at);
+        h.last_backup_error = None;
+        match result {
+            Ok(r) if self.backup.is_some() => {
+                h.totals.backup += 1;
+                h.failure(tick()).backup += 1;
+                h.last_route = Some("backup");
+                r
             }
-        }
-        self.stats.failed.fetch_add(1, Ordering::Relaxed);
-        servfail(q)
-    }
-
-    fn note(&self, e: String) {
-        if let Ok(mut l) = self.stats.last_error.lock() {
-            *l = e;
+            Ok(r) => {
+                h.totals.provider += 1;
+                h.failure(tick()).provider += 1;
+                h.last_route = Some("provider");
+                r
+            }
+            Err(e) => {
+                if self.backup.is_some() { h.last_backup_error = Some(e); }
+                h.totals.failed += 1;
+                h.failure(tick()).failed += 1;
+                h.last_route = Some("failed");
+                servfail(q)
+            }
         }
     }
 
     fn status_json(&self, upstream: &str) -> String {
-        let s = &self.stats;
-        let err = s.last_error.lock().map(|e| e.clone()).unwrap_or_default();
-        let last_ok = s.last_ok.load(Ordering::Relaxed);
-        format!(
-            "{{\"at\":{},\"upstream\":{},\"queries\":{},\"upstream_ok\":{},\"fallback\":{},\"failed\":{},\"last_ok\":{},\"last_error\":{}}}\n",
-            now(),
-            json_str(upstream),
-            s.queries.load(Ordering::Relaxed),
-            s.upstream_ok.load(Ordering::Relaxed),
-            s.fallback.load(Ordering::Relaxed),
-            s.failed.load(Ordering::Relaxed),
-            if last_ok == 0 { "null".to_string() } else { last_ok.to_string() },
-            if err.is_empty() { "null".to_string() } else { json_str(&err) }
-        )
+        let mut h = self.stats.history.lock().unwrap();
+        let hour = h.hour(tick());
+        let status = serde_json::json!({
+            "at": now(), "upstream": upstream, "queries": self.stats.queries.load(Ordering::Relaxed),
+            "upstream_ok": h.upstream_ok, "backup_ok": h.totals.backup, "fallback": h.totals.provider,
+            "failed": h.totals.failed, "last_ok": h.last_ok, "last_route": h.last_route,
+            "last_error": h.last_error, "last_error_at": h.last_error_at, "last_backup_error": h.last_backup_error,
+            "hour_errors": hour.backup + hour.provider + hour.failed, "hour_backup": hour.backup,
+            "hour_fallback": hour.provider, "hour_failed": hour.failed,
+        });
+        format!("{status}\n")
     }
-}
-
-fn json_str(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push(' '),
-            c => o.push(c),
-        }
-    }
-    o.push('"');
-    o
 }
 
 fn tls_config(alpn: &[u8]) -> Result<Arc<ClientConfig>, String> {
@@ -403,7 +475,10 @@ fn tls_config(alpn: &[u8]) -> Result<Arc<ClientConfig>, String> {
     Ok(Arc::new(c))
 }
 
+#[derive(Clone)]
 struct Args {
+    backup_doh: Option<String>,
+    backup_ips: Vec<IpAddr>,
     listen: SocketAddr,
     proto: Proto,
     target: String,
@@ -415,12 +490,12 @@ struct Args {
 }
 
 fn usage(m: &str) -> ! {
-    eprintln!("mi-tt-dns: {m}\n  mi-tt-dns --listen 127.0.0.1:5453 (--doh URL | --dot HOST[:port]) --ip IP [--ip IP…] [--fallback resolv] [--status file] [--mark 0x4000] [--device mitt0]\n  mi-tt-dns --probe 127.0.0.1:5453 example.com\n  mi-tt-dns --version");
+    eprintln!("mi-tt-dns: {m}\n  mi-tt-dns --listen 127.0.0.1:5453 (--doh URL | --dot HOST[:port]) --ip IP [--ip IP…] [--fallback resolv | --backup-doh URL --backup-ip IP] [--status file] [--mark 0x4000] [--device mitt0]\n  mi-tt-dns --probe 127.0.0.1:5453 example.com\n  mi-tt-dns --version");
     std::process::exit(2)
 }
 
 fn parse_args(v: &[String]) -> Args {
-    let mut a = Args { listen: "127.0.0.1:5453".parse().unwrap(), proto: Proto::Doh, target: String::new(), ips: Vec::new(), fallback: None, status: None, mark: 0, device: None };
+    let mut a = Args { backup_doh: None, backup_ips: vec![], listen: "127.0.0.1:5453".parse().unwrap(), proto: Proto::Doh, target: String::new(), ips: Vec::new(), fallback: None, status: None, mark: 0, device: None };
     let mut it = v.iter();
     while let Some(k) = it.next() {
         let mut val = || it.next().cloned().unwrap_or_else(|| usage(&format!("{k}: нет значения")));
@@ -429,6 +504,8 @@ fn parse_args(v: &[String]) -> Args {
             "--doh" => { a.proto = Proto::Doh; a.target = val(); }
             "--dot" => { a.proto = Proto::Dot; a.target = val(); }
             "--ip" => a.ips.push(val().parse().unwrap_or_else(|_| usage("--ip: IP-адрес"))),
+            "--backup-doh" => a.backup_doh = Some(val()),
+            "--backup-ip" => a.backup_ips.push(val().parse().unwrap_or_else(|_| usage("--backup-ip: IP-адрес"))),
             "--fallback" => a.fallback = Some(val()),
             "--status" => a.status = Some(val()),
             "--device" => a.device = Some(val()),
@@ -439,6 +516,10 @@ fn parse_args(v: &[String]) -> Args {
             _ => usage(&format!("неизвестный параметр {k}")),
         }
     }
+    if a.backup_doh.is_some() == a.backup_ips.is_empty() {
+        usage("для резерва нужны --backup-doh и --backup-ip");
+    }
+    if a.backup_doh.is_some() { a.fallback = None; }
     if a.target.is_empty() || a.ips.is_empty() {
         usage("нужны --doh или --dot и хотя бы один --ip");
     }
@@ -503,6 +584,19 @@ fn probe(addr: &str, name: &str) -> i32 {
     }
 }
 
+fn make_proxy(a: &Args) -> Result<Proxy, String> {
+    let backup = if let Some(target) = &a.backup_doh {
+        let args = Args { proto: Proto::Doh, target: target.clone(), ips: a.backup_ips.clone(), ..a.clone() };
+        Some(Pool::new(upstream(&args)?, true))
+    } else {
+        None
+    };
+    Ok(Proxy {
+        pending: Pending::default(), pool: Pool::new(upstream(a)?, backup.is_some()),
+        backup, fallback: a.fallback.clone(), stats: Stats::default(),
+    })
+}
+
 pub fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -514,9 +608,8 @@ pub fn main() {
         _ => {}
     }
     let a = parse_args(&args);
-    let up = upstream(&a).unwrap_or_else(|e| usage(&e));
+    let proxy = Arc::new(make_proxy(&a).unwrap_or_else(|e| usage(&e)));
     let label = format!("{}{}", if a.proto == Proto::Doh { "doh " } else { "dot " }, a.target);
-    let proxy = Arc::new(Proxy { pending: Pending::default(), pool: Pool { up, idle: Mutex::new(Vec::new()), next: AtomicU64::new(0) }, fallback: a.fallback.clone(), stats: Stats::default() });
 
     let udp = UdpSocket::bind(a.listen).unwrap_or_else(|e| usage(&format!("{}: {e}", a.listen)));
     let tcp = TcpListener::bind(a.listen).unwrap_or_else(|e| usage(&format!("{} (TCP): {e}", a.listen)));
@@ -645,6 +738,65 @@ mod tests {
         let q = build_query("example.com");
         let r = servfail(&q);
         assert_eq!((r[..2] == q[..2], r[2] & 0x80, r[3] & 0x0f, &r[12..]), (true, 0x80, 2, &q[12..]));
+    }
+
+    #[test]
+    fn hour_expires_while_idle() {
+        let mut h = History::default();
+        h.failure(1).backup += 1;
+        h.failure(1).provider += 1;
+        h.failure(2).failed += 1;
+        assert_eq!(h.recent.len(), 2);
+        assert_eq!(h.hour(3600).backup, 1);
+        assert_eq!(h.hour(3601).provider, 0);
+        assert_eq!(h.hour(3601).failed, 1);
+        assert_eq!(h.hour(3602).failed, 0);
+    }
+
+    #[test]
+    fn encrypted_backup_never_uses_provider() {
+        let args = "--dot dns.example --ip 192.0.2.1 --backup-doh https://dns.google/dns-query --backup-ip 2001:4860:4860::8888 --fallback file";
+        let a = parse_args(&args.split_whitespace().map(String::from).collect::<Vec<_>>());
+        assert!(a.fallback.is_none());
+        let mut p = make_proxy(&a).unwrap();
+        p.fallback = Some("forbidden".into());
+        let q = build_query("example.com");
+        let mut r = servfail(&q);
+        r[3] = 0x83;
+        let forbidden = |_: &str| panic!("plaintext DNS");
+        assert_eq!(p.resolve(&q, |pool| {
+            assert!(pool.up.proto == Proto::Dot);
+            Ok(r.clone())
+        }, forbidden), r);
+        assert_eq!(p.resolve(&q, |pool| if pool.up.proto == Proto::Dot { Ok(servfail(&q)) } else { Ok(r.clone()) }, forbidden), r);
+        assert_eq!(p.resolve(&q, |_| Err("timeout".into()), forbidden), servfail(&q));
+        let status = || serde_json::from_str::<serde_json::Value>(&p.status_json("dot")).unwrap();
+        let s = status();
+        assert_eq!(s["last_route"], "failed");
+        assert_eq!(s["last_backup_error"], "timeout");
+        assert!(s["last_error_at"].as_u64().unwrap() > 0);
+        assert_eq!(s["hour_errors"], 2);
+        assert_eq!(s["hour_backup"], 1);
+        assert_eq!(s["hour_failed"], 1);
+        assert_eq!(s["fallback"], 0);
+        p.resolve(&q, |_| Ok(r.clone()), forbidden);
+        assert_eq!(status()["last_route"], "primary");
+        assert_eq!(status()["last_error_at"], s["last_error_at"]);
+    }
+
+    #[test]
+    fn provider_fallback_only_when_configured() {
+        let args = "--doh https://dns.example/q --ip 192.0.2.1 --fallback file";
+        let mut p = make_proxy(&parse_args(&args.split_whitespace().map(String::from).collect::<Vec<_>>())).unwrap();
+        let q = build_query("example.com");
+        let mut r = servfail(&q);
+        r[3] = 0x80;
+        assert_eq!(p.resolve(&q, |_| Ok(vec![0]), |_| Ok(r.clone())), r);
+        p.fallback = None;
+        assert_eq!(p.resolve(&q, |_| Err("offline".into()), |_| panic!()), servfail(&q));
+        let s: serde_json::Value = serde_json::from_str(&p.status_json("test")).unwrap();
+        assert_eq!(s["hour_fallback"], 1);
+        assert_eq!(s["failed"], 1);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 // Формы без DOM: профиль TrustTunnel ↔ Profile (экран «Сервер»), DNS (экран «Дополнительно»).
 
-import type { AdblockSource, DnsConfig, Endpoint, HostRecord, SecureDns, SecureServer, Profile, ProfileKind, ProfileSecret, ProxyInfo, TlsProfile } from './api'
+import type { AdblockSource, BackupDns, DnsConfig, Endpoint, HostRecord, SecureDns, SecureServer, Profile, ProfileKind, ProfileSecret, ProxyInfo, TlsProfile } from './api'
 import { t } from './i18n'
 
 export interface ProfileForm {
@@ -99,7 +99,7 @@ export const DEFAULT_TUNNEL_RESOLVER = '1.1.1.1'
 export type SecureMode = 'off' | 'doh' | 'dot'
 export interface DnsForm {
   resolver: string; adblock: boolean; adblockSource: AdblockSource; adblockUrl: string; exceptions: string; hosts: HostRecord[]
-  secure: SecureMode; secureServer: SecureServer; nextdnsId: string; secureUrl: string; secureIps: string
+  secure: SecureMode; secureServer: SecureServer; secureBackup: BackupDns | 'provider'; nextdnsId: string; secureUrl: string; secureIps: string
   /** Шифрование DNS для сайтов через VPN (DoH/DoT поверх туннеля). */
   tunnelSecure: SecureMode
   /** Через какой сервер идут эти вопросы (несколько серверов); '' — сервер по умолчанию. */
@@ -115,7 +115,7 @@ export function tunnelSecureModes(resolver: string): SecureMode[] {
 
 export function dnsDefault(): DnsForm {
   return { resolver: DEFAULT_TUNNEL_RESOLVER, adblock: false, adblockSource: 'light', adblockUrl: '', exceptions: '', hosts: [],
-    secure: 'off', secureServer: 'cloudflare', nextdnsId: '', secureUrl: '', secureIps: '', tunnelSecure: 'off', tunnelProfile: '' }
+    secure: 'off', secureServer: 'cloudflare', secureBackup: 'provider', nextdnsId: '', secureUrl: '', secureIps: '', tunnelSecure: 'off', tunnelProfile: '' }
 }
 
 export function dnsToForm(d: DnsConfig | undefined): DnsForm {
@@ -124,7 +124,7 @@ export function dnsToForm(d: DnsConfig | undefined): DnsForm {
   return { resolver: d.tunnel_resolver ?? DEFAULT_TUNNEL_RESOLVER, adblock: !!d.adblock?.enabled, adblockSource: d.adblock?.source ?? 'light',
     adblockUrl: d.adblock?.url ?? '', exceptions: (d.adblock?.exceptions ?? []).join('\n'),
     hosts: (d.hosts ?? []).map((h) => ({ domain: h.domain, address: h.address })),
-    secure: s?.protocol ?? 'off', secureServer: s?.server ?? 'cloudflare', nextdnsId: s?.nextdns_id ?? '', secureUrl: s?.url ?? '', secureIps: (s?.ips ?? []).join(', '),
+    secure: s?.protocol ?? 'off', secureServer: s?.server ?? 'cloudflare', secureBackup: s?.backup ?? 'provider', nextdnsId: s?.nextdns_id ?? '', secureUrl: s?.url ?? '', secureIps: (s?.ips ?? []).join(', '),
     tunnelSecure: d.tunnel_secure ?? 'off', tunnelProfile: d.tunnel_profile ?? '' }
 }
 
@@ -132,6 +132,7 @@ export function dnsToForm(d: DnsConfig | undefined): DnsForm {
 function formToSecure(f: DnsForm): SecureDns | null {
   if (f.secure === 'off') return null
   const s: SecureDns = { protocol: f.secure, server: f.secureServer }
+  if (f.secureBackup !== 'provider') s.backup = f.secureBackup
   if (f.secureServer === 'nextdns') s.nextdns_id = f.nextdnsId.trim().toLowerCase()
   if (f.secureServer === 'custom') {
     s.url = f.secureUrl.trim()

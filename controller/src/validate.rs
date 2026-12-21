@@ -520,6 +520,9 @@ fn check_dns(issues: &mut Vec<Issue>, d: &DnsConfig) {
         issues.push(Issue::new("dns.tunnel_secure", "tunnel_secure_unavailable", m));
     }
     if let Some(s) = &d.secure {
+        if s.backup.is_some_and(|b| !s.valid_backup(b)) {
+            issues.push(Issue::new("dns.secure.backup", "bad_backup", "выберите другой резервный DoH из Cloudflare, Google и AdGuard"));
+        }
         // DoH у Quad9 — только HTTP/2, а mi-tt-dns говорит HTTP/1.1 (сервер отвечает 505)
         if s.protocol == SecureProto::Doh && s.server == SecureServer::Quad9 {
             issues.push(Issue::new("dns.secure.server", "quad9_doh", "Quad9 по DoH работает только через HTTP/2 — выберите DoT или другой сервер"));
@@ -720,6 +723,15 @@ mod tests {
     }
 
     #[test]
+    fn backup_dns_args() {
+        let secure: SecureDns = serde_json::from_str(r#"{"protocol":"dot","server":"quad9","backup":"google"}"#).unwrap();
+        let a = secure.proxy_args().unwrap();
+        assert_eq!(&a[2..4], ["--dot", "dns.quad9.net"]);
+        assert_eq!(&a[12..16], ["--backup-doh", "https://dns.google/dns-query", "--backup-ip", "8.8.8.8"]);
+        assert_eq!(a.last().unwrap(), "2001:4860:4860::8844");
+    }
+
+    #[test]
     fn secure_dns_checks() {
         let check = |json: &str| {
             let mut i = Vec::new();
@@ -728,6 +740,10 @@ mod tests {
             i.into_iter().map(|x| x.code).collect::<Vec<_>>()
         };
         assert!(check(r#"{"protocol":"doh","server":"google"}"#).is_empty());
+        assert!(check(r#"{"protocol":"doh","server":"google","backup":"adguard"}"#).is_empty());
+        assert_eq!(check(r#"{"protocol":"dot","server":"google","backup":"google"}"#), ["bad_backup"]);
+        assert_eq!(check(r#"{"protocol":"doh","server":"google","backup":"quad9"}"#), ["bad_backup"]);
+        assert_eq!(check(r#"{"protocol":"doh","server":"custom","url":"https://dns.google/q","ips":["8.8.8.8"],"backup":"google"}"#), ["bad_backup"]);
         assert_eq!(check(r#"{"protocol":"doh","server":"quad9"}"#), ["quad9_doh"]);
         assert!(check(r#"{"protocol":"dot","server":"quad9"}"#).is_empty());
         assert_eq!(check(r#"{"protocol":"doh","server":"nextdns","nextdns_id":"ABC123"}"#), ["bad_nextdns_id"]);

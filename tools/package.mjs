@@ -18,7 +18,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 // Общая базовая платформа для обеих прошивок. Старые клиенты читают подписанный манифест со строгой схемой.
 const TARGET = 'rc06-1.1.38-aarch64'
-const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.21.0'
+const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.22.0'
 const OUT = args.includes('--out') ? args[args.indexOf('--out') + 1] : join(ROOT, 'out', 'package')
 const PKG = join(OUT, 'mi-lumruri')
 const DL = join(ROOT, '.tools', 'lab', 'dl')

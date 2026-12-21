@@ -27,7 +27,10 @@ engines_start() {
     # аргументы по одному в строке, без пробелов (формирует рендер)
     # shellcheck disable=SC2046
     if ! pid_alive dnsproxy; then
-      start_bg dnsproxy "$BIN/mi-tt-dns" $(cat "$RENDER/dns-proxy.args") --fallback "$(resolv_file)" --status "$STATE/dns-proxy.json"
+      rm -f "$STATE/dns-proxy.json"
+      set -- $(cat "$RENDER/dns-proxy.args")
+      if ! grep -qx -e '--backup-doh' "$RENDER/dns-proxy.args"; then set -- "$@" --fallback "$(resolv_file)"; fi
+      start_bg dnsproxy "$BIN/mi-tt-dns" "$@" --status "$STATE/dns-proxy.json"
       ctl wait 2000 ok -- "$BIN/mi-tt-dns" --probe 127.0.0.1:5453 example.com
     fi
   fi

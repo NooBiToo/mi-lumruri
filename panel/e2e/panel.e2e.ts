@@ -93,6 +93,24 @@ test('Zapret сохраняет три режима ускорения, вклю
   await expect(packets).toHaveCount(0)
 })
 
+test('защищённый DNS сохраняет отдельный DoH при сбое и восстанавливает его после перезагрузки', async ({ page }) => {
+  await login(page)
+  await nav(page, /Настройки/).click()
+  const modes = page.getByRole('radiogroup', { name: 'Защищённый DNS', exact: true })
+  await modes.getByRole('radio', { name: 'DoH' }).check({ force: true })
+  await expect.poll(() => config().dns?.secure).toEqual({ protocol: 'doh', server: 'cloudflare' })
+  const backup = page.locator('#secure-backup')
+  await backup.click()
+  await expect(page.getByRole('option', { name: 'Cloudflare (DoH)' })).toHaveAttribute('aria-disabled', 'true')
+  await page.getByRole('option', { name: 'Google (DoH)' }).click()
+  await expect.poll(() => config().dns?.secure?.backup).toBe('google')
+  await page.reload()
+  await nav(page, /Настройки/).click()
+  await expect(backup).toHaveText('Google (DoH)')
+  await modes.getByRole('radio', { name: 'Выключен' }).check({ force: true })
+  await expect.poll(() => config().dns?.secure).toBeUndefined()
+})
+
 test('частота проверки новой версии сохраняется на роутере', async ({ page }) => {
   await login(page)
   await nav(page, /Настройки/).click()

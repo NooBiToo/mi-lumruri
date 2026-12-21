@@ -45,9 +45,15 @@ export interface Category { id: string; name: string; kind: 'domain' | 'ip'; sou
 export interface HostRecord { domain: string; address: string }
 export type AdblockSource = 'light' | 'normal' | 'url'
 export type SecureServer = 'cloudflare' | 'quad9' | 'google' | 'adguard' | 'nextdns' | 'custom'
-export interface SecureDns { protocol: 'doh' | 'dot'; server: SecureServer; nextdns_id?: string; url?: string; ips?: string[] }
+export type BackupDns = 'cloudflare' | 'google' | 'adguard'
+export interface SecureDns { protocol: 'doh' | 'dot'; server: SecureServer; backup?: BackupDns; nextdns_id?: string; url?: string; ips?: string[] }
 /** Состояние прокси DoH/DoT (mi-tt-dns), раз в 15 секунд. */
-export interface DnsProxyStatus { at: number; upstream: string; queries: number; upstream_ok: number; fallback: number; failed: number; last_ok: number | null; last_error: string | null }
+export interface DnsProxyStatus {
+  at: number; upstream: string; queries: number; upstream_ok: number; fallback: number; failed: number
+  last_ok: number | null; last_error: string | null; last_error_at?: number | null; last_backup_error?: string | null
+  last_route?: 'primary' | 'backup' | 'provider' | 'failed' | null
+  backup_ok?: number; hour_errors?: number; hour_backup?: number; hour_fallback?: number; hour_failed?: number
+}
 /** Итог последней загрузки списка рекламы службой; время — unix-секунды. */
 export interface AdblockStatus { ok: boolean; checked: number; updated: number | null; domains: number | null; url: string; error: string | null }
 export type ListsUpdate = '6h' | 'daily' | 'weekly' | 'manual'

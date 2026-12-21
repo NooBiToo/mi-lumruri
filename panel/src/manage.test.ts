@@ -93,7 +93,10 @@ describe('DNS', () => {
     const c = formToDns({ ...dnsDefault(), secure: 'doh', secureServer: 'custom', secureUrl: ' https://dns.example/q ', secureIps: '203.0.113.5, 2001:db8::5' })
     expect(c).toEqual({ secure: { protocol: 'doh', server: 'custom', url: 'https://dns.example/q', ips: ['203.0.113.5', '2001:db8::5'] } })
     expect(dnsToForm(c ?? undefined)).toMatchObject({ secure: 'doh', secureServer: 'custom', secureIps: '203.0.113.5, 2001:db8::5' })
-    expect(formToDns({ ...dnsDefault(), secure: 'off', secureServer: 'google' })).toBeNull()
+    expect(formToDns({ ...dnsDefault(), secure: 'off', secureServer: 'google', secureBackup: 'cloudflare' })).toBeNull()
+    const withBackup = { secure: { protocol: 'dot', server: 'quad9', backup: 'adguard' } } as const
+    expect(formToDns(dnsToForm(withBackup))).toEqual(withBackup)
+    expect(dnsToForm(c ?? undefined).secureBackup).toBe('provider')
   })
   it('список рекламы: Light не пишется, Normal и своя ссылка — туда и обратно', () => {
     expect(formToDns({ ...dnsDefault(), adblock: true, adblockSource: 'normal' })).toEqual({ adblock: { enabled: true, source: 'normal' } })

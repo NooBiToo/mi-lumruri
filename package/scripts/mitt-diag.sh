@@ -103,10 +103,12 @@ if [ -f "$RENDER/dns-proxy.args" ]; then
   if ! pid_alive dnsproxy; then ch secure bad "прокси DoH/DoT не запущен"
   elif "$BIN/mi-tt-dns" --probe 127.0.0.1:5453 example.com >/dev/null 2>&1; then
     fb="$(sed -n 's/.*"fallback":\([0-9]*\).*/\1/p' "$STATE/dns-proxy.json" 2>/dev/null)"; ok="$(sed -n 's/.*"upstream_ok":\([0-9]*\).*/\1/p' "$STATE/dns-proxy.json" 2>/dev/null)"
-    err="$(sed -n 's/.*"last_error":"\([^"]*\)".*/\1/p' "$STATE/dns-proxy.json" 2>/dev/null)"
-    if [ "${ok:-0}" -eq 0 ] && [ "${fb:-0}" -gt 0 ]; then ch secure warn "сервер недоступен, ответы идут через DNS провайдера${err:+: $err}"
-    elif [ $(( ${fb:-0} * 20 )) -gt $(( ${ok:-0} + ${fb:-0} )) ]; then ch secure warn "работает, но заметная часть ответов ($fb) шла через DNS провайдера${err:+, последняя ошибка: $err}"
-    else ch secure ok "ответов через защищённый сервер: ${ok:-0}$( [ "${fb:-0}" -gt 0 ] && echo ", через провайдера при сбоях: $fb")"; fi
+    bk="$(sed -n 's/.*"backup_ok":\([0-9]*\).*/\1/p' "$STATE/dns-proxy.json" 2>/dev/null)"
+    hr="$(sed -n 's/.*"hour_errors":\([0-9]*\).*/\1/p' "$STATE/dns-proxy.json" 2>/dev/null)"
+    route="$(sed -n 's/.*"last_route":"\([a-z]*\)".*/\1/p' "$STATE/dns-proxy.json" 2>/dev/null)"
+    level=ok
+    case "$route" in backup|provider|failed) level=warn;; esac
+    ch secure "$level" "ответов с запуска через основной DNS — ${ok:-0}, резервный DoH — ${bk:-0}, DNS провайдера — ${fb:-0}. Сбоев основного за час — ${hr:-0}"
   else ch secure bad "прокси DoH/DoT не отвечает"; fi
 else
   ch secure skip "защищённый DNS выключен"
@@ -118,8 +120,7 @@ if [ -f "$RENDER/dns-tunnel.args" ]; then
     ok="$(sed -n 's/.*"upstream_ok":\([0-9]*\).*/\1/p' "$STATE/dns-tunnel.json" 2>/dev/null)"
     ch tunnelsecure ok "шифрованные ответы через туннель: ${ok:-0}"
   else
-    err="$(sed -n 's/.*"last_error":"\([^"]*\)".*/\1/p' "$STATE/dns-tunnel.json" 2>/dev/null)"
-    ch tunnelsecure bad "сервер не отвечает через туннель${err:+: $err}"
+    ch tunnelsecure bad "сервер не отвечает через туннель. Последняя ошибка указана в настройках DNS"
   fi
 fi
 

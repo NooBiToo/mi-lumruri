@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Select from 'primevue/select'
+import { dnsStatus } from '../dnsStatus'
 import InputText from 'primevue/inputtext'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { ChevronDown, ChevronRight } from 'lucide-vue-next'
@@ -137,9 +139,7 @@ const tunnelSecureHint = computed(() => {
 const tunnelState = computed(() => {
   const p = service.value?.dns_tunnel
   if (!p || !config.value?.dns?.tunnel_secure || dirty.value) return null
-  if (p.upstream_ok) return { tone: 'ok', text: t('Работает: шифрованных ответов через туннель — {n}', { n: p.upstream_ok }) }
-  if (p.failed) return { tone: 'bad', text: p.last_error ? t('Сервер не отвечает через туннель: {e}', { e: p.last_error }) : t('Сервер не отвечает через туннель') }
-  return { tone: 'ok', text: t('Включено, вопросов пока не было') }
+  return dnsStatus(p, true)
 })
 
 // ---- защищённый DNS (DoH/DoT) ----
@@ -152,6 +152,12 @@ const SECURE_SERVERS = computed(() => [
   { id: 'nextdns' as const, name: 'NextDNS', desc: t('Свои фильтры, нужен ID профиля') },
   { id: 'custom' as const, name: t('Свой сервер'), desc: t('Ссылка или имя и IP-адреса') },
 ])
+const backupOptions = computed(() => [
+  { value: 'provider', label: t('DNS провайдера без шифрования') },
+  ...SECURE_SERVERS.value.filter(o => ['cloudflare', 'google', 'adguard'].includes(o.id))
+    .map(o => ({ value: o.id, label: o.name + ' (DoH)', disabled: o.id === draft.value.dns.secureServer })),
+])
+const duplicateDns = computed(() => draft.value.dns.secure !== 'off' && draft.value.dns.secureBackup === draft.value.dns.secureServer)
 // DoH у Quad9 не работает (только HTTP/2): при переключении на DoH — Cloudflare
 watch(() => draft.value.dns.secure, (m) => { if (m === 'doh' && draft.value.dns.secureServer === 'quad9') draft.value.dns.secureServer = 'cloudflare' })
 /** Мягкая проверка до сохранения: NextDNS — 6 символов, свой — ссылка/имя и хотя бы один IP. Точнее проверит контроллер. */
@@ -168,15 +174,11 @@ const secureOk = computed(() => {
 const secureState = computed(() => {
   const p = service.value?.dns_proxy
   if (!p || !config.value?.dns?.secure || dirty.value) return null
-  const via = p.upstream.startsWith('dot') ? 'DoT' : 'DoH'
-  if (!p.upstream_ok && p.fallback) return { tone: 'warn', text: p.last_error ? t('Сервер недоступен — ответы идут через DNS провайдера: {e}', { e: p.last_error }) : t('Сервер недоступен — ответы идут через DNS провайдера') }
-  // единичные сбои (например, при загрузке, пока часы роутера не выставлены) — не повод для предупреждения
-  if (p.fallback) return { tone: p.fallback * 20 > p.upstream_ok + p.fallback ? 'warn' : 'ok',
-    text: t('Работает ({via}): ответов {ok}, через провайдера при сбоях — {fallback}', { via, ok: p.upstream_ok, fallback: p.fallback }) + (p.last_error ? t(' · последняя ошибка: {e}', { e: p.last_error }) : '') }
-  return { tone: 'ok', text: p.queries ? t('Работает ({via}): ответов через защищённый сервер — {ok}', { via, ok: p.upstream_ok }) : t('Включён ({via}), вопросов пока не было', { via }) }
+  return dnsStatus(p)
 })
 
 function blocker(): Blocker | null {
+  if (duplicateDns.value) return { text: t('Выберите другой резервный DNS') }
   if (!secureOk.value) return { text: t('Защищённый DNS: проверьте ID NextDNS или адрес своего сервера') }
   if (!adblockUrlOk.value) return { text: t('Ссылка на список рекламы — https://…') }
   return resolverOk.value ? null : { text: t('Свой DNS-сервер — адрес IPv4, например 1.1.1.1.') }
@@ -287,7 +289,7 @@ useAutosave({
           <span class="field__hint">{{ tunnelSecureHint }}</span>
           <span v-if="tunnelState" :class="['adblock__state', { 'adblock__state--bad': tunnelState.tone === 'bad' }]">
             <span :class="['led', `led--${tunnelState.tone}`]" aria-hidden="true" />
-            <span class="meta">{{ tunnelState.text }}</span>
+            <span class="meta"><span v-for="line in tunnelState.lines" :key="line" class="dns__line">{{ line }}</span></span>
           </span>
         </div>
         <div v-if="dnsChoice === 'custom'" class="field dns__custom">
@@ -308,11 +310,11 @@ useAutosave({
       <div class="setblock" role="group" aria-labelledby="secure-title">
         <span class="setrow__text">
           <span id="secure-title" class="setrow__title">{{ t('Защищённый DNS для остальных сайтов') }}</span>
-          <span class="setrow__desc">{{ t('Адреса сайтов не через VPN (в том числе с обходом блокировок) роутер узнаёт по шифрованному каналу — провайдер не видит и не подменяет ответы. Если сервер недоступен, роутер временно спрашивает DNS провайдера, чтобы интернет не пропадал') }}</span>
+          <span class="setrow__desc">{{ t('Роутер запрашивает адреса сайтов вне VPN по защищённому соединению. Это касается и сайтов с Zapret.') }}</span>
         </span>
         <Segmented v-model="draft.dns.secure" class="self-start" :options="SECURE_MODES" :label="t('Защищённый DNS')" name="secure-mode" />
         <template v-if="draft.dns.secure !== 'off'">
-          <p v-if="draft.dns.secure === 'dot'" class="dns__note">{{ t('Провайдеры в России часто блокируют DoT (порт 853). Если в состоянии ниже ответы идут через провайдера — выберите DoH') }}</p>
+          <p v-if="draft.dns.secure === 'dot'" class="dns__note">{{ t('Если провайдер блокирует DoT на порту 853, выберите DoH.') }}</p>
           <div class="dns" role="radiogroup" :aria-label="t('Сервер защищённого DNS')">
             <label v-for="o in SECURE_SERVERS" :key="o.id" :class="['dns__opt', { 'dns__opt--on': draft.dns.secureServer === o.id, 'dns__opt--off': o.id === 'quad9' && draft.dns.secure === 'doh' }]">
               <input v-model="draft.dns.secureServer" type="radio" name="secure-server" class="dns__radio" :value="o.id" :disabled="o.id === 'quad9' && draft.dns.secure === 'doh'" />
@@ -340,9 +342,18 @@ useAutosave({
             </div>
             <span class="field__hint">{{ t('IP нужны, чтобы подключаться к серверу без DNS: до 4 адресов через запятую') }}</span>
           </div>
-          <span :class="['adblock__state', { 'adblock__state--bad': secureState?.tone === 'warn' }]">
+          <div class="field">
+            <label for="secure-backup" class="field__label">{{ t('Если основной DNS не отвечает') }}</label>
+            <Select v-model="draft.dns.secureBackup" input-id="secure-backup" :options="backupOptions" option-label="label"
+              option-value="value" option-disabled="disabled" :invalid="duplicateDns" />
+            <span v-if="duplicateDns" class="field__hint" role="alert">{{ t('Выберите другой резервный DNS') }}</span>
+            <span v-else-if="draft.dns.secureBackup === 'provider'" class="field__hint">{{ t('При сбое провайдер увидит запрошенное доменное имя.') }}</span>
+            <span v-else class="field__hint">{{ t('У резервного DoH могут быть другие фильтры. Если оба сервера недоступны, запрос завершится ошибкой и не уйдёт провайдеру.') }}</span>
+          </div>
+          <span :class="['adblock__state', { 'adblock__state--bad': secureState && secureState.tone !== 'ok' }]">
             <span :class="['led', `led--${secureState?.tone ?? 'idle'}`]" aria-hidden="true" />
-            <span class="meta">{{ secureState?.text ?? (dirty ? t('Сохраняется…') : t('Роутер включит защищённый DNS в течение минуты')) }}</span>
+            <span v-if="secureState" class="meta"><span v-for="line in secureState.lines" :key="line" class="dns__line">{{ line }}</span></span>
+            <span v-else class="meta">{{ dirty ? t('Сохраняется…') : t('Роутер включит защищённый DNS в течение минуты') }}</span>
           </span>
         </template>
       </div>
@@ -398,6 +409,8 @@ useAutosave({
 </template>
 
 <style scoped>
+.dns__line { display: block; overflow-wrap: anywhere; }
+.dns__line + .dns__line { margin-top: 0.25rem; }
 .subtabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .subtabs__tab { flex: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 0.6rem 0.9rem; font: inherit; font-size: 0.9375rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .subtabs__tab:hover { color: var(--ink); }

@@ -154,6 +154,9 @@ fn is_zero_u8(v: &u8) -> bool {
 pub struct SecureDns {
     pub protocol: SecureProto,
     pub server: SecureServer,
+    /// Отдельный DoH вместо открытого DNS провайдера при сбое.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<SecureServer>,
     /// NextDNS: ID профиля (6 символов 0-9a-f) из личного кабинета.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nextdns_id: Option<String>,
@@ -194,10 +197,41 @@ impl SecureDns {
     /// Аргументы mi-tt-dns. У готовых серверов адреса IPv4, затем IPv6: прокси ходит на IPv6 только при недоступности
     /// всех IPv4 (запасной путь на будущее; без IPv6 у провайдера он не мешает). У NextDNS адреса IPv6 личные — только IPv4.
     pub fn proxy_args(&self) -> Option<Vec<String>> {
+        let (doh, dot, ips) = self.endpoint(self.server)?;
+        let mut a = vec!["--listen".to_string(), format!("127.0.0.1:{DNS_PROXY_PORT}")];
+        match self.protocol {
+            SecureProto::Doh => a.extend(["--doh".to_string(), doh]),
+            SecureProto::Dot => a.extend(["--dot".to_string(), dot]),
+        }
+        for ip in ips {
+            a.extend(["--ip".to_string(), ip]);
+        }
+        if let Some(server) = self.backup {
+            let (url, _, ips) = self.endpoint(server)?;
+            a.extend(["--backup-doh".to_string(), url]);
+            for ip in ips {
+                a.extend(["--backup-ip".to_string(), ip]);
+            }
+        }
+        Some(a)
+    }
+
+    pub fn valid_backup(&self, server: SecureServer) -> bool {
+        if self.server == server || !matches!(server, SecureServer::Cloudflare | SecureServer::Google | SecureServer::Adguard) {
+            return false;
+        }
+        if self.server != SecureServer::Custom { return true; }
+        let Some((url, dot, _)) = self.endpoint(server) else { return false };
+        let host = |url: &str| url.trim_start_matches("https://").split(['/', ':']).next().unwrap_or("").trim_end_matches('.').to_ascii_lowercase();
+        let primary = host(self.url.as_deref().unwrap_or(""));
+        primary != host(&url) && primary != dot
+    }
+
+    fn endpoint(&self, server: SecureServer) -> Option<(String, String, Vec<String>)> {
         fn v4v6(v4: &[&str], v6: &[&str]) -> Vec<String> {
             v4.iter().chain(v6).map(|s| s.to_string()).collect()
         }
-        let (doh, dot, ips): (String, String, Vec<String>) = match self.server {
+        Some(match server {
             SecureServer::Cloudflare => ("https://cloudflare-dns.com/dns-query".into(), "one.one.one.one".into(), v4v6(&["1.1.1.1", "1.0.0.1"], &["2606:4700:4700::1111", "2606:4700:4700::1001"])),
             SecureServer::Quad9 => ("https://dns.quad9.net/dns-query".into(), "dns.quad9.net".into(), v4v6(&["9.9.9.9", "149.112.112.112"], &["2620:fe::fe", "2620:fe::9"])),
             SecureServer::Google => ("https://dns.google/dns-query".into(), "dns.google".into(), v4v6(&["8.8.8.8", "8.8.4.4"], &["2001:4860:4860::8888", "2001:4860:4860::8844"])),
@@ -213,16 +247,7 @@ impl SecureDns {
                 }
                 (u.clone(), u, self.ips.clone())
             }
-        };
-        let mut a = vec!["--listen".to_string(), format!("127.0.0.1:{DNS_PROXY_PORT}")];
-        match self.protocol {
-            SecureProto::Doh => a.extend(["--doh".to_string(), doh]),
-            SecureProto::Dot => a.extend(["--dot".to_string(), dot]),
-        }
-        for ip in ips {
-            a.extend(["--ip".to_string(), ip]);
-        }
-        Some(a)
+        })
     }
 }
 
@@ -258,7 +283,7 @@ impl DnsConfig {
         if protocol == SecureProto::Doh && server == SecureServer::Quad9 {
             return Some(Err("Quad9 по DoH работает только через HTTP/2 — выберите DoT"));
         }
-        let mut a = SecureDns { protocol, server, nextdns_id: None, url: None, ips: vec![] }.proxy_args()?;
+        let mut a = SecureDns { protocol, server, backup: None, nextdns_id: None, url: None, ips: vec![] }.proxy_args()?;
         a[1] = format!("127.0.0.1:{DNS_TUNNEL_PORT}");
         // привязка к TUN обязательна: прошивка в mangle OUTPUT переписывает метку, и пакет перемаршрутизируется мимо туннеля
         // (EHOSTUNREACH); метка остаётся для правила fwmark, привязанный сокет из mitt0 не выйдет
