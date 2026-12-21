@@ -6,7 +6,7 @@
 
 ![「概览」：路由器状态卡片、带通道速度的路由卡片，以及按小时和按设备的当日流量](docs/img/overview.png)
 
-**路由器：** 小米 BE7000（RC06），固件 1.1.41 和 1.1.38。无需刷机：软件包通过 SSH 安装到内部存储（0.21.0 版本约 6.8 MB），使用原厂的 iptables、ipset 和 dnsmasq 运行。
+**路由器：** 小米 BE7000（RC06），固件 1.1.41 和 1.1.38。无需刷机：软件包通过 SSH 安装到内部存储（0.23.0 版本约 7.0 MB），使用原厂的 iptables、ipset 和 dnsmasq 运行。
 
 **[安装与设置](docs/guide.zh-CN.md)** · [更新或回滚](docs/guide.zh-CN.md#更新与回滚) · [限制](docs/guide.zh-CN.md#限制) · [卸载](docs/guide.zh-CN.md#卸载) · [构建软件包](docs/build.md)（俄语）
 
@@ -71,7 +71,7 @@ python install.py 192.168.31.1
 
 软件包已在固件 1.1.38 的 BE7000 上运行：隧道、分流、Zapret、安全 DNS、多个服务器同时运行、sing-box 模块和面板。新功能先在使用原厂固件组件的网络实验环境中验证，再在路由器上测试。发现问题请提交到 [Issues](https://github.com/NooBiToo/mi-lumruri/issues)。
 
-- 列表中的网站只按 IPv4 匹配：设置了 VPN 或 Zapret 规则的设备无法对外使用 IPv6。例外是开启「IPv6 走 VPN」时全部流量走 VPN 的设备：它们的 IPv6 经隧道传输，需要 VPN 服务器支持 IPv6。预设 DNS 服务器带有 IPv6 地址，但仅作为备用路径。
+- 在 **设置 → 网络和 DNS** 中选择 IPv6 模式，控制哪些设备和网站使用 IPv6。 在全局 VPN 模式下，选择“对 IPv4 和 IPv6 应用规则”，即可对两种协议应用例外和 Zapret。
 - 网站按 DNS 识别：设备必须使用路由器作为 DNS 服务器。浏览器中的「安全 DNS」（DoH）会绕过列表。
 - 同时使用多个服务器会占用 UU 插件（游戏加速器）的标记位；如果 UU 已启用，则占用备用 WAN 的标记位。两者都启用时只有一个服务器工作。备用服务器替代主服务器启用，切换最多需要 2 分钟。
 - VLESS、Hysteria2、Trojan 和 Shadowsocks 服务器通过 U 盘、WebDAV 或内部存储中的 sing-box 模块工作；AmneziaWG 服务器通过 amneziawg 模块工作。

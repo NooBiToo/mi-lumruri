@@ -36,6 +36,13 @@ const simple = (over: Partial<Simple>): Simple => ({ ...defaultSimple(), ...over
 const roundTrip = (s: Simple) => fromConfig(JSON.parse(JSON.stringify(toConfig(base, s, lan, catalog, known))) as Config)
 
 describe('simple', () => {
+  it('сохраняет выбор IPv6 при изменении сайтов', () => {
+    const s = simple({ services: ['youtube'] })
+    expect(toConfig({ ...base, ipv6_policy: true }, s, lan, catalog, known).ipv6_policy).toBe(true)
+    const legacy = toConfig({ ...base, ipv6_via_vpn: true }, s, lan, catalog, known)
+    expect(legacy.ipv6_via_vpn).toBe(true)
+    expect(legacy.ipv6_policy).toBeUndefined()
+  })
   it('round_trip_selected_all_devices', () => {
     const s = simple({ services: ['youtube', 'meta'], customDomains: ['example.org'] })
     const c = toConfig(base, s, lan, catalog, known)

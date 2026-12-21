@@ -108,8 +108,12 @@ export interface DnsForm {
 
 /** Какое шифрование DNS через VPN доступно для резолвера туннеля (контроллер: DnsConfig::tunnel_proxy_args). */
 export function tunnelSecureModes(resolver: string): SecureMode[] {
-  if (['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '94.140.14.14', '94.140.15.15'].includes(resolver)) return ['off', 'doh', 'dot']
-  if (['9.9.9.9', '149.112.112.112'].includes(resolver)) return ['off', 'dot']
+  if (resolver.includes(':')) {
+    try { resolver = new URL('http://[' + resolver + ']').hostname.slice(1, -1) } catch { return ['off'] }
+  }
+  if (['2606:4700:4700::1111', '2606:4700:4700::1001', '2001:4860:4860::8888', '2001:4860:4860::8844',
+    '2a10:50c0::ad1:ff', '2a10:50c0::ad2:ff', '1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '94.140.14.14', '94.140.15.15'].includes(resolver)) return ['off', 'doh', 'dot']
+  if (['2620:fe::fe', '2620:fe::9', '9.9.9.9', '149.112.112.112'].includes(resolver)) return ['off', 'dot']
   return ['off']
 }
 

@@ -161,6 +161,30 @@ fn ipv6_via_vpn_only_for_all_via_vpn_sources() {
 }
 
 #[test]
+fn dual_stack_domains_exceptions_and_tunnel_dns() {
+    let mut c = lab();
+    c["ipv6_policy"] = json!(true);
+    c["dns"] = json!({"tunnel_resolver":"2606:4700:4700::1111","tunnel_secure":"doh"});
+    let (code, v, out) = render(&c, &secrets(&secret()));
+    assert_eq!(code, 0, "{v}");
+    let file = |name| std::fs::read_to_string(out.join(name)).unwrap();
+    assert!(file("client.toml").contains("has_ipv6 = true"));
+    assert!(file("dns-tunnel.args").contains("--ip\n2606:4700:4700::1111\n"));
+    assert!(!file("dns-tunnel.args").contains("--ip\n1.1.1.1\n"));
+    let p = &v["policy"];
+    assert!(p.get("v6_block").is_none());
+    let set = p["rules"][0]["set"].as_str().unwrap();
+    assert_eq!(p["v6_rules"][0]["set"], format!("{set}6"));
+    assert!(file("dnsmasq-mitt.conf").contains(&format!("/{set},{set}6\n")));
+    assert!(file("policy.json").contains("2606:4700:4700::1111"));
+    c["groups"][0]["destinations"] = json!([{"type":"cidr","value":"2001:db8:42::/48"}]);
+    let (code, v, _) = render(&c, &secrets(&secret()));
+    assert_eq!(code, 0, "{v}");
+    assert!(v["policy"]["rules"].as_array().unwrap().is_empty(), "{v}");
+    assert!(v["policy"]["v6_rules"][0]["set"].as_str().unwrap().ends_with("n6"));
+}
+
+#[test]
 fn render_writes_backup_client_toml_with_its_password() {
     let mut c = lab();
     c["profiles"][0]["backup"] = json!({ "server": "backup.example.com", "port": 8443, "username": "tv-backup", "quic": true, "anti_dpi": false });

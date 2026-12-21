@@ -323,6 +323,9 @@ fn render_cmd(cfg: &str, secrets: &str, out: &str) -> Response {
 /// Параметры mi-tt-tgws: порт, запасной путь — TUN туннеля (и метка, когда туннель один: поле номера не нужно).
 fn tgws_args(t: &render::TgWsRender, policy: &mi_tt::plan::PolicySpec) -> Vec<String> {
     let mut a = vec!["--listen".to_string(), format!("0.0.0.0:{}", mi_tt::plan::TGWS_PORT)];
+    if policy.v6_rules.iter().any(|r| r.act == mi_tt::plan::Act::TgWs) {
+        a.push("--ipv6".into());
+    }
     if let Some(dev) = &t.via_dev {
         a.extend(["--via-device".to_string(), dev.clone()]);
         if !policy.needs_field() {

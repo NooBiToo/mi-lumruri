@@ -59,12 +59,39 @@ group() {
 
 # Успех QUIC означает, что действительно завершилось рукопожатие h3 с проверкой сертификата.
 # Проверка видео требует байты медиапотока. HTML, редиректы и generate_204 не подходят.
+# IPv6 проверяем только при наличии прямого маршрута и AAAA у цели.
+# На один адрес сайта считаем один результат. Если доступны оба семейства, должны пройти обе пробы.
+FAMILY=4
+if grep -q '"v6_rules"' "$RENDER/policy.json" 2>/dev/null && ip -6 route show default 2>/dev/null | grep -q '^default'; then
+  if ip -4 route show default 2>/dev/null | grep -q '^default'; then FAMILY=both; else FAMILY=6; fi
+fi
+probe() {
+  local host="$1" v4 v6 child result
+  case "$FAMILY" in
+    4|6) probe_one "$1" "$FAMILY"; return;;
+  esac
+  [ "$host" != media ] || host="$MEDIA"
+  host="${host#quic:}"; host="${host#*://}"; host="${host%%/*}"
+  if ! nslookup "$host" 127.0.0.1 2>/dev/null | awk '/^Name:/{f=1} f && /^Address / && $3 ~ /:/{ok=1} f && /^Address: / && $2 ~ /:/{ok=1} END{exit !ok}'; then
+    probe_one "$1" 4; return
+  fi
+  result="$W/probe6-$i"
+  probe_one "$1" 6 >"$result" &
+  child=$!
+  v4="$(probe_one "$1" 4)"
+  wait "$child"
+  v6="$(cat "$result")"; rm -f "$result"
+  if [ "${v4%% *}" != 1 ] || [ "${v6%% *}" != 1 ]; then echo 0
+  elif [ "${v6#* }" -gt "${v4#* }" ]; then echo "$v6"
+  else echo "$v4"; fi
+}
+
 special_probe() {
   local r
   case "$1" in
     quic:*) "$BIN/quic-probe" "${1#quic:}" >/dev/null 2>&1 && echo 1 || echo 0;;
     media)
-      r="$("$CURL" -4 -gs --local-port "$SPORTS" --max-time 10 --max-filesize 131072 -r 0-65535 -o /dev/null -w '%{http_code} %{size_download} %{content_type}' "$MEDIA" 2>/dev/null)" || { echo 0; return; }
+      r="$("$CURL" "-$MITT_PROBE_FAMILY" -gs --local-port "$SPORTS" --max-time 10 --max-filesize 131072 -r 0-65535 -o /dev/null -w '%{http_code} %{size_download} %{content_type}' "$MEDIA" 2>/dev/null)" || { echo 0; return; }
       set -- $r
       case "$1:$3" in 20[06]:video/*) [ "${2%.*}" -ge 32768 ] && { echo 1; return; };; esac
       echo 0;;
@@ -74,8 +101,9 @@ special_probe() {
 # Одна цель → «1» (открыта) или «0». Открыта: curl завершился без ошибки и код ответа не 000 и не 451.
 # Ответ, оборванный на 16–20 КБ (блокировка по объёму), — ошибка curl (сброс или тайм-аут), то есть закрыта.
 # Range 0–65535: порог 16–20 КБ перекрыт, а большая страница на медленной связи не становится «закрытой».
-probe() {
-  local r rc n=0 url="$1"
+probe_one() {
+  local r rc n=0 url="$1" MITT_PROBE_FAMILY="$2"
+  export MITT_PROBE_FAMILY
   case "$1" in
     quic:*|media) special_probe "$1"; return;;
     https://discord.com/api/*|https://gateway.discord.gg/*)
@@ -86,7 +114,7 @@ probe() {
       return;;
   esac
   while :; do
-    r="$("$CURL" -4 -k -s -r 0-65535 -o /dev/null --local-port "$SPORTS" --max-time 10 -w '%{http_code} %{size_download}' "$1" 2>/dev/null)"; rc=$?
+    r="$("$CURL" "-$MITT_PROBE_FAMILY" -k -s -r 0-65535 -o /dev/null --local-port "$SPORTS" --max-time 10 -w '%{http_code} %{size_download}' "$1" 2>/dev/null)"; rc=$?
     # 45 — не удалось занять порт диапазона (все в TIME_WAIT): подождать и повторить
     [ "$rc" -eq 45 ] && [ "$n" -lt 5 ] || break
     n=$((n + 1)); sleep 2
@@ -155,7 +183,9 @@ try() { # try <id> <all|yt>
   sleep "$SETTLE"
   if ! pid_alive zapret-nfqws; then mlog "подбор Zapret: nfqws2 со стратегией $1 не запустился"; nfq_stop; return 0; fi
   if [ "$2" = discover ]; then
-    "$CURL" -4 -fs --max-time 10 --max-filesize 3145728 --local-port "$SPORTS" -o "$W/watch" 'https://www.youtube.com/watch?v=jNQXAC9IVRw' && MEDIA="$(ctl zapret-video "$W/watch")"
+    local discover=4
+    [ "$FAMILY" != 6 ] || discover=6
+    "$CURL" "-$discover" -fs --max-time 10 --max-filesize 3145728 --local-port "$SPORTS" -o "$W/watch" 'https://www.youtube.com/watch?v=jNQXAC9IVRw' && MEDIA="$(ctl zapret-video "$W/watch")"
     rm -f "$W/watch"
     nfq_stop; return 0
   fi

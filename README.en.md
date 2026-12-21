@@ -6,7 +6,7 @@ Selective VPN and DPI bypass for the Xiaomi BE7000 on stock firmware. Paste a se
 
 ![Overview: router status tiles, route cards with channel speed, and traffic for the day by hour and by device](docs/img/overview.png)
 
-**Router:** Xiaomi BE7000 (RC06), firmware 1.1.41 and 1.1.38. No reflashing: the package is installed over SSH into internal storage (about 6.8 MB for 0.21.0) and runs on the stock iptables, ipset and dnsmasq.
+**Router:** Xiaomi BE7000 (RC06), firmware 1.1.41 and 1.1.38. No reflashing: the package is installed over SSH into internal storage (about 7.0 MB for 0.23.0) and runs on the stock iptables, ipset and dnsmasq.
 
 **[Install and set up](docs/guide.en.md)** · [Update or roll back](docs/guide.en.md#updating-and-rollback) · [Limitations](docs/guide.en.md#limitations) · [Uninstall](docs/guide.en.md#uninstalling) · [Build the package](docs/build.md) (in Russian)
 
@@ -71,7 +71,7 @@ Details are in the [architecture document](ARCHITECTURE.md) (in Russian).
 
 The package runs on the BE7000 with firmware 1.1.38: tunnel, selective routing, Zapret, secure DNS, several servers at once, the sing-box module and the panel. New features are tested first in a network lab with the stock firmware components, then on the router. Please report problems in [Issues](https://github.com/NooBiToo/mi-lumruri/issues).
 
-- Listed sites are matched by IPv4 only: devices with VPN or Zapret rules have no outbound IPv6. The exception is devices whose whole internet goes through the VPN, with "IPv6 via VPN" turned on: their IPv6 goes through the tunnel, and the VPN server needs IPv6. Preset DNS servers have IPv6 addresses, but they are used only as a fallback.
+- Select an IPv6 mode in **Settings → Network and DNS** to control which devices and sites use IPv6. In full VPN mode, choose “Apply rules to IPv4 and IPv6” for exceptions and Zapret on both protocols.
 - Sites are matched by DNS: a device must use the router as its DNS server. "Secure DNS" (DoH) in a browser bypasses the lists.
 - Several servers at once use the mark bits of the UU plugin (a game booster) or, if it is on, of the backup WAN. If both are on, one server works. The backup server replaces the main one, and switching takes up to 2 minutes.
 - VLESS, Hysteria2, Trojan and Shadowsocks servers work through the sing-box module on a USB drive, on WebDAV or in internal memory; AmneziaWG servers work through the amneziawg module.

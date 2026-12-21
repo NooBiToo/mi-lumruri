@@ -13,6 +13,7 @@ export const checkTitles = (): Record<string, string> => ({
   exit: t('Выход в интернет через туннель'),
   route: t('Маршрут в туннель'),
   firewall: t('Сортировка трафика'),
+  ipv6: t('Маршрутизация IPv6'),
   dns: t('DNS роутера'),
   secure: t('Защищённый DNS (DoH/DoT)'),
   tunnelsecure: t('Шифрованный DNS через VPN'),
@@ -39,7 +40,7 @@ export function overallText(checks: DiagCheck[]): string {
   return t('Всё работает')
 }
 
-const routes = (): Record<string, string> => ({ tunnel: t('через VPN'), zapret: t('напрямую с обходом блокировок'), direct: t('напрямую'), block: t('заблокирован') })
+const routes = (): Record<string, string> => ({ tg_ws: 'Telegram WebSocket', tunnel: t('через VPN'), zapret: t('напрямую с обходом блокировок'), direct: t('напрямую'), block: t('заблокирован') })
 
 /** Что показать по проверке сайта: маршрут и ответ сайта по этому маршруту. */
 export function siteVerdict(s: DiagSite): { status: DiagStatus; title: string; detail: string } {
@@ -58,13 +59,19 @@ export function siteVerdict(s: DiagSite): { status: DiagStatus; title: string; d
   return { status: 'ok', title: t('{domain} — {way}, открывается', { domain, way }), detail: t('Адрес {ip}. Ответ {code}{secs}{how}', { ip, code: probe.code, secs, how }) }
 }
 
+export function siteVerdicts(site: DiagSite) {
+  if (!site.ipv6) return [siteVerdict(site)]
+  const out = [siteVerdict({ ...site.ipv6, domain: site.domain + ' (IPv6)' })]
+  if (site.ip) out.unshift(siteVerdict({ ...site, domain: site.domain + ' (IPv4)' }))
+  return out
+}
+
 /** Текст для копирования в сообщение: итоги, сайт и журналы. Секретов в журналах службы нет. */
 export function reportText(d: DiagResponse): string {
   const out = [t('Mi Lumruri — диагностика {when}', { when: when(d.finished ?? null) }), '']
   for (const c of d.checks ?? []) out.push(`[${c.status}] ${checkTitle(c)}: ${c.detail}`)
   if (d.site) {
-    const v = siteVerdict(d.site)
-    out.push('', `[${v.status}] ${v.title}. ${v.detail}`)
+    for (const v of siteVerdicts(d.site)) out.push('', `[${v.status}] ${v.title}. ${v.detail}`)
   }
   const logs = d.logs
   if (logs) {

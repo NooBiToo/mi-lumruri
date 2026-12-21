@@ -430,6 +430,9 @@ pub fn validate_config(c: &Config) -> Vec<Issue> {
     }
     if let Some(d) = &c.dns {
         check_dns(&mut issues, d);
+        if !c.ipv6_policy && d.tunnel_resolver.as_deref().is_some_and(|s| s.parse::<std::net::Ipv6Addr>().is_ok_and(|a| a.segments()[0] & 0xe000 == 0x2000)) {
+            issues.push(Issue::new("dns.tunnel_resolver", "bad_resolver", "для резолвера IPv6 включите режим IPv4 и IPv6 по правилам"));
+        }
     }
     if let Some(z) = &c.zapret {
         for (path, kind, id) in [("zapret.strategy", Kind::General, &z.strategy), ("zapret.youtube", Kind::Youtube, &z.youtube), ("zapret.quic", Kind::Quic, &z.quic), ("zapret.discord", Kind::Discord, &z.discord), ("zapret.video", Kind::Video, &z.video)] {
@@ -513,7 +516,8 @@ fn check_dns(issues: &mut Vec<Issue>, d: &DnsConfig) {
     if let Some(r) = &d.tunnel_resolver {
         match r.parse::<IpAddr>() {
             Ok(IpAddr::V4(a)) if !a.is_unspecified() && !a.is_loopback() && !a.is_private() && !a.is_link_local() && !a.is_multicast() => {}
-            _ => issues.push(Issue::new("dns.tunnel_resolver", "bad_resolver", "резолвер туннеля — публичный IPv4-адрес DNS-сервера, например 1.1.1.1")),
+            Ok(IpAddr::V6(a)) if a.segments()[0] & 0xe000 == 0x2000 => {}
+            _ => issues.push(Issue::new("dns.tunnel_resolver", "bad_resolver", "резолвер туннеля — публичный адрес IPv4 или IPv6 DNS-сервера")),
         }
     }
     if let Some(Err(m)) = d.tunnel_proxy_args("mitt0", None) {

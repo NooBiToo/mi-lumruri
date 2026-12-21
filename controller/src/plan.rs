@@ -11,7 +11,7 @@
 //!  - mangle FORWARD → та же классификация: «напрямую с Zapret» — первые пакеты соединений к портам профилей
 //!    (TCP 25, UDP 5, connbytes) в NFQUEUE для nfqws2; mangle OUTPUT — проверочный трафик подбора стратегии.
 //!  - mangle OUTPUT: DNS-вопросы роутера к резолверу туннеля тоже идут в туннель.
-//!  - IPv6 защищаемых источников наружу запрещён (IPv6 не туннелируется, а домены сопоставляются только по IPv4).
+//!  - В режиме двух протоколов IPv6 повторяет классификацию IPv4 с отдельными наборами адресов и таблицами ядра.
 //!
 //! Цепочки называются по хэшу содержимого: изменение порядка или состава правил — новая цепочка, затем переход на неё,
 //! затем снятие прежней. Зона владения: приоритеты правил 3000–3199, таблица 3100, цепочки MITT_*, наборы mitt*,
@@ -172,6 +172,8 @@ pub enum SetKind {
     Dns,
     /// IP-префиксы из настроек и категорий.
     Static,
+    Dns6,
+    Static6,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,6 +198,8 @@ pub struct QueueRule {
 #[serde(deny_unknown_fields)]
 pub struct PolicySpec {
     pub rules: Vec<PolicyRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub v6_rules: Vec<PolicyRule>,
     pub sets: Vec<SetSpec>,
     /// IPv4-подсети LAN: трафик к ним не классифицируется.
     pub lan_subnets: Vec<String>,
@@ -253,10 +257,10 @@ fn is_uu(f: &MarkField) -> bool {
 
 impl PolicySpec {
     pub fn is_empty(&self) -> bool {
-        self.rules.is_empty() && self.v6_block.is_empty() && self.dns_resolver.is_none()
+        self.rules.is_empty() && self.v6_rules.is_empty() && self.v6_block.is_empty() && self.dns_resolver.is_none()
     }
     pub fn uses(&self, a: Act) -> bool {
-        self.rules.iter().any(|r| r.act == a)
+        self.rules.iter().chain(&self.v6_rules).any(|r| r.act == a)
     }
     /// Все объявленные туннели: 0 (`tun`, если задан) и `extra`.
     pub fn tunnels(&self) -> Vec<TunSpec> {
@@ -272,7 +276,7 @@ impl PolicySpec {
         self.tunnels()
             .into_iter()
             .filter(|t| {
-                self.rules.iter().any(|r| r.act == Act::Tunnel && r.tun == t.index)
+                self.rules.iter().chain(&self.v6_rules).any(|r| r.act == Act::Tunnel && r.tun == t.index)
                     || (self.tgws_via == Some(t.index) && self.uses(Act::TgWs))
                     || (self.dns_resolver.is_some() && self.dns_tun == t.index)
                     || (!self.v6_tunnel.is_empty() && self.v6_tun == t.index && self.rules.iter().any(|r| r.act == Act::Tunnel))
@@ -299,9 +303,7 @@ impl PolicySpec {
         let Some(keep) = used.first().map(|t| t.index) else { return self.clone() };
         let open: BTreeMap<u8, bool> = used.iter().map(|t| (t.index, t.fail_open)).collect();
         let mut s = self.clone();
-        s.rules = self
-            .rules
-            .iter()
+        let reduced = |rules: &[PolicyRule]| rules.iter()
             .filter_map(|r| {
                 if r.act != Act::Tunnel || r.tun == keep {
                     return Some(r.clone());
@@ -313,6 +315,8 @@ impl PolicySpec {
                 }
             })
             .collect();
+        s.rules = reduced(&self.rules);
+        s.v6_rules = reduced(&self.v6_rules);
         s.dns_tun = keep;
         s.v6_tun = keep;
         if s.tgws_via.is_some_and(|n| n != keep) {
@@ -324,7 +328,7 @@ impl PolicySpec {
     /// (метка туннеля или без метки), без перенаправления в несуществующий порт.
     pub fn tgws_fallback(&self) -> PolicySpec {
         let mut s = self.clone();
-        for r in s.rules.iter_mut().filter(|r| r.act == Act::TgWs) {
+        for r in s.rules.iter_mut().chain(&mut s.v6_rules).filter(|r| r.act == Act::TgWs) {
             match self.tgws_via {
                 Some(n) => {
                     r.act = Act::Tunnel;
@@ -338,7 +342,7 @@ impl PolicySpec {
     /// Мосты и порты, которые должны существовать до применения: (интерфейс, мост, если это порт).
     pub fn interfaces(&self) -> Vec<(String, Option<String>)> {
         let mut v: BTreeSet<(String, Option<String>)> = BTreeSet::new();
-        for s in self.rules.iter().map(|r| &r.src).chain(self.v6_block.iter()).chain(self.v6_tunnel.iter()) {
+        for s in self.rules.iter().chain(&self.v6_rules).map(|r| &r.src).chain(self.v6_block.iter()).chain(self.v6_tunnel.iter()) {
             match s {
                 SrcMatch::Mac { bridge, .. } | SrcMatch::Bridge { bridge } => {
                     v.insert((bridge.clone(), None));
@@ -382,8 +386,12 @@ pub enum Entry {
         fwmark: Option<String>,
         lookup: Option<String>,
     },
-    /// Набор ipset (IPv4). timeout — у наборов, которые заполняет dnsmasq.
-    Ipset { name: String, kind: String, timeout: Option<u32> },
+    /// У старых журналов нет признака семейства, они содержат только IPv4.
+    Ipset {
+        name: String, kind: String, timeout: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        v6: bool,
+    },
     /// Наша цепочка целиком: правила по порядку (порядок значим — первое совпадение).
     Chain { v6: bool, table: String, chain: String, rows: Vec<Vec<String>> },
     /// Переход из встроенной цепочки в нашу (в начало встроенной).
@@ -483,9 +491,9 @@ impl Entry {
                 }
                 vec![("ip", a)]
             }
-            Entry::Ipset { name, kind, timeout } => {
+            Entry::Ipset { name, kind, timeout, v6 } => {
                 if op == "add" {
-                    let mut a = vec![s("create"), name.clone(), kind.clone(), s("family"), s("inet")];
+                    let mut a = vec![s("create"), name.clone(), kind.clone(), s("family"), s(if *v6 { "inet6" } else { "inet" })];
                     if let Some(t) = timeout {
                         a.extend([s("timeout"), t.to_string()]);
                     }
@@ -574,21 +582,21 @@ fn src_variants(s: &SrcMatch, bridge_ports: &BTreeMap<String, BTreeSet<String>>)
 
 /// Нужен ли physdev (сеть на части моста).
 pub fn needs_physdev(spec: &PolicySpec, bridge_ports: &BTreeMap<String, BTreeSet<String>>) -> bool {
-    spec.rules.iter().map(|r| &r.src).chain(spec.v6_block.iter()).chain(spec.v6_tunnel.iter()).any(|s| src_variants(s, bridge_ports).iter().any(|v| v.iter().any(|w| w == "physdev")))
+    spec.rules.iter().chain(&spec.v6_rules).map(|r| &r.src).chain(spec.v6_block.iter()).chain(spec.v6_tunnel.iter()).any(|s| src_variants(s, bridge_ports).iter().any(|v| v.iter().any(|w| w == "physdev")))
 }
 
 /// Классификация: правила по порядку, у каждого — цель в этой цепочке или RETURN (совпадение без действия здесь
 /// останавливает разбор: первое совпадение). Хвост из одних RETURN отбрасывается; нет действий — цепочки нет.
-fn classify(spec: &PolicySpec, bridge_ports: &BTreeMap<String, BTreeSet<String>>, target: impl Fn(&PolicyRule) -> Option<Vec<String>>) -> Option<Vec<Vec<String>>> {
+fn classify(rules: &[PolicyRule], local: &[String], bridge_ports: &BTreeMap<String, BTreeSet<String>>, target: impl Fn(&PolicyRule) -> Option<Vec<String>>) -> Option<Vec<Vec<String>>> {
     let mut rows: Vec<(Vec<String>, bool)> = Vec::new();
-    for s in &spec.lan_subnets {
+    for s in local {
         rows.push((vec!["-d".into(), ipt_prefix(s), "-j".into(), "RETURN".into()], false));
     }
     // Первое совпадение завершает цепочку. Повторный матч того же источника
     // после безусловного правила или того же ipset недостижим.
     let mut covered = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    for r in &spec.rules {
+    for r in rules {
         if covered.contains(&r.src) || !seen.insert((&r.src, &r.set)) { continue; }
         if r.set.is_none() { covered.insert(&r.src); }
         let t = target(r);
@@ -616,77 +624,25 @@ pub fn build_plan(spec: &PolicySpec, v6_lan_prefixes: &[String], bridge_ports: &
     let s = |x: &str| x.to_string();
     for set in &spec.sets {
         let (kind, timeout) = match set.kind {
-            SetKind::Dns => ("hash:ip", Some(SET_DNS_TIMEOUT)),
-            SetKind::Static => ("hash:net", None),
+            SetKind::Dns | SetKind::Dns6 => ("hash:ip", Some(SET_DNS_TIMEOUT)),
+            SetKind::Static | SetKind::Static6 => ("hash:net", None),
         };
-        p.insert(Entry::Ipset { name: set.name.clone(), kind: kind.into(), timeout });
+        let v6 = matches!(set.kind, SetKind::Dns6 | SetKind::Static6);
+        p.insert(Entry::Ipset { name: set.name.clone(), kind: kind.into(), timeout, v6 });
     }
+    build_family(&mut p, spec, false, &spec.rules, &spec.lan_subnets, bridge_ports, guard_only);
+    if !spec.v6_rules.is_empty() {
+        let local: Vec<String> = v6_lan_prefixes.iter().cloned()
+            .chain(["::1/128".into(), "fe80::/10".into(), "ff00::/8".into()]).collect();
+        build_family(&mut p, spec, true, &spec.v6_rules, &local, bridge_ports, guard_only);
+        return p;
+    }
+    // Совместимость с прежними режимами защиты IPv6.
     let used = spec.used_tunnels();
-    let tunnel = !used.is_empty();
     let mark = |n: u8| {
         let (v, mk) = spec.tun_mark(n);
         fmt_mark(v, mk)
     };
-    if tunnel {
-        for sub in &spec.lan_subnets {
-            p.insert(Entry::lan_bypass(sub));
-        }
-        let mut leaves: BTreeMap<u8, String> = BTreeMap::new();
-        for t in &used {
-            let table = TABLE + u32::from(t.index);
-            if !t.fail_open {
-                p.insert(Entry::Route { v6: false, table, dev: None, metric: METRIC_GUARD });
-            }
-            if !guard_only && !spec.down.contains(&t.index) {
-                p.insert(Entry::Route { v6: false, table, dev: Some(t.dev.clone()), metric: METRIC_TUN });
-            }
-            p.insert(Entry::Rule { v6: false, prio: PRIO_MARK + u32::from(t.index), from: None, to: None, iif: None, fwmark: Some(mark(t.index)), lookup: Some(table.to_string()) });
-            let leaf = chain(false, m, 'T', vec![vec![s("-j"), s("MARK"), s("--set-xmark"), mark(t.index)]]);
-            leaves.insert(t.index, chain_name(&leaf));
-            p.insert(leaf);
-        }
-        if let Some(rows) = classify(spec, bridge_ports, |r| (r.act == Act::Tunnel).then(|| leaves.get(&r.tun).map(|tt| vec![s("-g"), tt.clone()])).flatten()) {
-            let c = chain(false, m, 'C', rows);
-            p.insert(Entry::Jump { v6: false, table: m.into(), from: "PREROUTING".into(), chain: chain_name(&c) });
-            p.insert(c);
-        }
-        if let Some(r) = &spec.dns_resolver {
-            let rows = ["udp", "tcp"]
-                .iter()
-                .map(|proto| vec![s("-d"), ipt_prefix(r), s("-p"), s(proto), s("-m"), s(proto), s("--dport"), s("53"), s("-j"), s("MARK"), s("--set-xmark"), mark(spec.dns_tun)])
-                .collect();
-            let c = chain(false, m, 'O', rows);
-            p.insert(Entry::Jump { v6: false, table: m.into(), from: "OUTPUT".into(), chain: chain_name(&c) });
-            p.insert(c);
-        }
-    }
-    // nat PREROUTING: TCP Telegram через WebSocket — в прокси на роутере (первое совпадение, как в mangle)
-    if spec.uses(Act::TgWs) && !guard_only {
-        let to = vec![s("-j"), s("REDIRECT"), s("--to-ports"), TGWS_PORT.to_string()];
-        if let Some(rows) = classify(spec, bridge_ports, |r| (r.act == Act::TgWs).then(|| to.clone())) {
-            // -p tcp — перед модулями -m (так его печатает iptables -S: правило сравнивается с живым как есть)
-            let rows = rows
-                .into_iter()
-                .map(|mut r| {
-                    if r.last().is_some_and(|x| x == &TGWS_PORT.to_string()) {
-                        let at = r.iter().position(|w| w == "-m" || w == "-j").unwrap_or(r.len());
-                        r.splice(at..at, [s("-p"), s("tcp")]);
-                    }
-                    r
-                })
-                .collect();
-            let c = chain(false, "nat", 'W', rows);
-            p.insert(Entry::Jump { v6: false, table: "nat".into(), from: "PREROUTING".into(), chain: chain_name(&c) });
-            p.insert(c);
-        }
-    }
-    // nat POSTROUTING: подмена адреса источника на выходе в TUN туннелей AmneziaWG (только используемых)
-    let masq: Vec<&String> = spec.masq.iter().filter(|d| used.iter().any(|t| &t.dev == *d)).collect();
-    if !masq.is_empty() && !guard_only {
-        let c = chain(false, "nat", 'N', masq.iter().map(|d| vec![s("-o"), d.to_string(), s("-j"), s("MASQUERADE")]).collect());
-        p.insert(Entry::Jump { v6: false, table: "nat".into(), from: "POSTROUTING".into(), chain: chain_name(&c) });
-        p.insert(c);
-    }
     // IPv6 через VPN: весь IPv6 источников «всё через VPN» (кроме LAN, link-local и multicast) — метка в mangle
     // ip6tables, ip -6 rule в таблицу 3100, там маршрут через TUN (или unreachable при отказе туннеля)
     let v6t = used.iter().find(|t| t.index == spec.v6_tun).cloned();
@@ -717,19 +673,119 @@ pub fn build_plan(spec: &PolicySpec, v6_lan_prefixes: &[String], bridge_ports: &
         p.insert(Entry::Jump { v6: true, table: m.into(), from: "PREROUTING".into(), chain: chain_name(&c) });
         p.insert(c);
     }
+    if !spec.v6_block.is_empty() {
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        // IPv6 через VPN: помеченное уходит в TUN — пропустить до запрета (fw3 стока отклоняет пересылку вне зон)
+        if let (Some(t), false) = (&v6t, spec.v6_tunnel.is_empty() || !spec.uses(Act::Tunnel)) {
+            rows.push(vec![s("-o"), t.dev.clone(), s("-j"), s("ACCEPT")]);
+        }
+        rows.extend(v6_lan_prefixes.iter().map(|x| vec![s("-d"), ipt_prefix(x), s("-j"), s("RETURN")]));
+        for src in &spec.v6_block {
+            for mut v in src_variants(src, bridge_ports) {
+                v.extend([s("-j"), s("REJECT"), s("--reject-with"), s("icmp6-port-unreachable")]);
+                rows.push(v);
+            }
+        }
+        let c = chain(true, f, '6', rows);
+        p.insert(Entry::Jump { v6: true, table: f.into(), from: "FORWARD".into(), chain: chain_name(&c) });
+        p.insert(c);
+    }
+    p
+}
+
+/// Общий порядок классификации и политика отказа. Метки вычисляются по всему плану:
+/// разные семейства могут использовать разные подмножества серверов.
+fn build_family(p: &mut BTreeSet<Entry>, spec: &PolicySpec, v6: bool, rules: &[PolicyRule], local: &[String],
+                bridge_ports: &BTreeMap<String, BTreeSet<String>>, guard_only: bool) {
+    let (f, m) = ("filter", "mangle");
+    let s = |x: &str| x.to_string();
+    let used: Vec<_> = spec.used_tunnels().into_iter()
+        .filter(|t| !v6 || rules.iter().any(|r| r.act == Act::Tunnel && r.tun == t.index)
+            || (spec.dns_tun == t.index && spec.dns_resolver.as_ref().is_some_and(|ip| ip.contains(':')))
+            || (spec.tgws_via == Some(t.index) && rules.iter().any(|r| r.act == Act::TgWs)))
+        .collect();
+    let tunnel = !used.is_empty();
+    let mark = |n: u8| {
+        let (v, mk) = spec.tun_mark(n);
+        fmt_mark(v, mk)
+    };
+    if tunnel {
+        for sub in local {
+            if v6 {
+                p.insert(Entry::Rule { v6, prio: PRIO_LAN, from: None, to: Some(norm_prefix(sub)), iif: None, fwmark: None, lookup: Some("main".into()) });
+            } else {
+                p.insert(Entry::lan_bypass(sub));
+            }
+        }
+        let mut leaves: BTreeMap<u8, String> = BTreeMap::new();
+        for t in &used {
+            let table = TABLE + u32::from(t.index);
+            if !t.fail_open {
+                p.insert(Entry::Route { v6, table, dev: None, metric: METRIC_GUARD });
+            }
+            if !guard_only && !spec.down.contains(&t.index) {
+                p.insert(Entry::Route { v6, table, dev: Some(t.dev.clone()), metric: METRIC_TUN });
+            }
+            p.insert(Entry::Rule { v6, prio: PRIO_MARK + u32::from(t.index), from: None, to: None, iif: None, fwmark: Some(mark(t.index)), lookup: Some(table.to_string()) });
+            let leaf = chain(v6, m, 'T', vec![vec![s("-j"), s("MARK"), s("--set-xmark"), mark(t.index)]]);
+            leaves.insert(t.index, chain_name(&leaf));
+            p.insert(leaf);
+        }
+        if let Some(rows) = classify(rules, local, bridge_ports, |r| (r.act == Act::Tunnel).then(|| leaves.get(&r.tun).map(|tt| vec![s("-g"), tt.clone()])).flatten()) {
+            let c = chain(v6, m, 'C', rows);
+            p.insert(Entry::Jump { v6, table: m.into(), from: "PREROUTING".into(), chain: chain_name(&c) });
+            p.insert(c);
+        }
+        if let Some(r) = spec.dns_resolver.as_ref().filter(|ip| ip.contains(':') == v6) {
+            let rows = ["udp", "tcp"]
+                .iter()
+                .map(|proto| vec![s("-d"), ipt_prefix(r), s("-p"), s(proto), s("-m"), s(proto), s("--dport"), s("53"), s("-j"), s("MARK"), s("--set-xmark"), mark(spec.dns_tun)])
+                .collect();
+            let c = chain(v6, m, 'O', rows);
+            p.insert(Entry::Jump { v6, table: m.into(), from: "OUTPUT".into(), chain: chain_name(&c) });
+            p.insert(c);
+        }
+    }
+    // nat PREROUTING: TCP Telegram через WebSocket — в прокси на роутере (первое совпадение, как в mangle)
+    if rules.iter().any(|r| r.act == Act::TgWs) && !guard_only {
+        let to = vec![s("-j"), s("REDIRECT"), s("--to-ports"), TGWS_PORT.to_string()];
+        if let Some(rows) = classify(rules, local, bridge_ports, |r| (r.act == Act::TgWs).then(|| to.clone())) {
+            // -p tcp — перед модулями -m (так его печатает iptables -S: правило сравнивается с живым как есть)
+            let rows = rows
+                .into_iter()
+                .map(|mut r| {
+                    if r.last().is_some_and(|x| x == &TGWS_PORT.to_string()) {
+                        let at = r.iter().position(|w| w == "-m" || w == "-j").unwrap_or(r.len());
+                        r.splice(at..at, [s("-p"), s("tcp")]);
+                    }
+                    r
+                })
+                .collect();
+            let c = chain(v6, "nat", 'W', rows);
+            p.insert(Entry::Jump { v6, table: "nat".into(), from: "PREROUTING".into(), chain: chain_name(&c) });
+            p.insert(c);
+        }
+    }
+    // nat POSTROUTING: подмена адреса источника на выходе в TUN туннелей AmneziaWG (только используемых)
+    let masq: Vec<&String> = spec.masq.iter().filter(|d| used.iter().any(|t| &t.dev == *d)).collect();
+    if !masq.is_empty() && !guard_only {
+        let c = chain(v6, "nat", 'N', masq.iter().map(|d| vec![s("-o"), d.to_string(), s("-j"), s("MASQUERADE")]).collect());
+        p.insert(Entry::Jump { v6, table: "nat".into(), from: "POSTROUTING".into(), chain: chain_name(&c) });
+        p.insert(c);
+    }
     // filter FORWARD: выход в TUN разрешён явно (fw3 стока отклоняет пересылку на интерфейс вне зон), затем запреты
-    let block = classify(spec, bridge_ports, |r| (r.act == Act::Block).then(|| vec![s("-j"), s("REJECT"), s("--reject-with"), s("icmp-port-unreachable")]));
+    let block = classify(rules, local, bridge_ports, |r| (r.act == Act::Block).then(|| vec![s("-j"), s("REJECT"), s("--reject-with"), s(if v6 { "icmp6-port-unreachable" } else { "icmp-port-unreachable" })]));
     if tunnel || block.is_some() {
         let mut rows = Vec::new();
         for t in &used {
             rows.push(vec![s("-o"), t.dev.clone(), s("-j"), s("ACCEPT")]);
         }
         rows.extend(block.unwrap_or_default());
-        let c = chain(false, f, 'F', rows);
-        p.insert(Entry::Jump { v6: false, table: f.into(), from: "FORWARD".into(), chain: chain_name(&c) });
+        let c = chain(v6, f, 'F', rows);
+        p.insert(Entry::Jump { v6, table: f.into(), from: "FORWARD".into(), chain: chain_name(&c) });
         p.insert(c);
     }
-    if spec.uses(Act::Zapret) && !guard_only {
+    if rules.iter().any(|r| r.act == Act::Zapret) && !guard_only {
         // ctmark хранится на соединении, skb mark маршрутизации не изменяется.
         // Метка ставится только после классификации LAN. Ответы видны circular,
         // включая RST и первые данные сервера, но не весь поток скачивания.
@@ -752,13 +808,13 @@ pub fn build_plan(spec: &PolicySpec, v6_lan_prefixes: &[String], bridge_ports: &
                 s("-j"), s("NFQUEUE"), s("--queue-num"), ZAPRET_QNUM.to_string(), s("--queue-bypass")]);
         }
         if !rows.is_empty() {
-            let leaf = chain(false, m, 'Q', rows);
+            let leaf = chain(v6, m, 'Q', rows);
             let q = chain_name(&leaf);
-            if let Some(rows) = classify(spec, bridge_ports, |r| (r.act == Act::Zapret).then(|| vec![s("-g"), q.clone()])) {
+            if let Some(rows) = classify(rules, local, bridge_ports, |r| (r.act == Act::Zapret).then(|| vec![s("-g"), q.clone()])) {
                 p.insert(leaf);
                 replies.extend(rows);
-                let c = chain(false, m, 'Z', replies);
-                p.insert(Entry::Jump { v6: false, table: m.into(), from: "FORWARD".into(), chain: chain_name(&c) });
+                let c = chain(v6, m, 'Z', replies);
+                p.insert(Entry::Jump { v6, table: m.into(), from: "FORWARD".into(), chain: chain_name(&c) });
                 p.insert(c);
             }
         }
@@ -771,29 +827,11 @@ pub fn build_plan(spec: &PolicySpec, v6_lan_prefixes: &[String], bridge_ports: &
                 row.extend([s("-j"), s("NFQUEUE"), s("--queue-num"), ZAPRET_TEST_QNUM.to_string(), s("--queue-bypass")]);
                 row
             }).collect();
-            let c = chain(false, m, letter, rows);
-            p.insert(Entry::Jump { v6: false, table: m.into(), from: hook.into(), chain: chain_name(&c) });
+            let c = chain(v6, m, letter, rows);
+            p.insert(Entry::Jump { v6, table: m.into(), from: hook.into(), chain: chain_name(&c) });
             p.insert(c);
         }
     }
-    if !spec.v6_block.is_empty() {
-        let mut rows: Vec<Vec<String>> = Vec::new();
-        // IPv6 через VPN: помеченное уходит в TUN — пропустить до запрета (fw3 стока отклоняет пересылку вне зон)
-        if let (Some(t), false) = (&v6t, spec.v6_tunnel.is_empty() || !spec.uses(Act::Tunnel)) {
-            rows.push(vec![s("-o"), t.dev.clone(), s("-j"), s("ACCEPT")]);
-        }
-        rows.extend(v6_lan_prefixes.iter().map(|x| vec![s("-d"), ipt_prefix(x), s("-j"), s("RETURN")]));
-        for src in &spec.v6_block {
-            for mut v in src_variants(src, bridge_ports) {
-                v.extend([s("-j"), s("REJECT"), s("--reject-with"), s("icmp6-port-unreachable")]);
-                rows.push(v);
-            }
-        }
-        let c = chain(true, f, '6', rows);
-        p.insert(Entry::Jump { v6: true, table: f.into(), from: "FORWARD".into(), chain: chain_name(&c) });
-        p.insert(c);
-    }
-    p
 }
 
 // ---------- разбор живого состояния ----------
@@ -968,8 +1006,8 @@ pub fn parse_ipsets(text: &str) -> Vec<(String, Result<Entry, String>)> {
         let pos = |k: &str| header.iter().position(|w| w == k);
         let family = pos("family").and_then(|i| header.get(i + 1)).cloned();
         let timeout = pos("timeout").and_then(|i| header.get(i + 1)).and_then(|v| v.parse::<u32>().ok());
-        let e = if family.as_deref() == Some("inet") && (kind == "hash:ip" || kind == "hash:net") {
-            Ok(Entry::Ipset { name: name.clone(), kind, timeout })
+        let e = if matches!(family.as_deref(), Some("inet" | "inet6")) && (kind == "hash:ip" || kind == "hash:net") {
+            Ok(Entry::Ipset { name: name.clone(), kind, timeout, v6: family.as_deref() == Some("inet6") })
         } else {
             Err(format!("{name}: {kind} {}", header.join(" ")))
         };
@@ -1192,7 +1230,7 @@ fn chain_name_of(e: &Entry) -> String {
 pub fn ipt_tables() -> BTreeSet<(bool, String)> {
     // mangle IPv6 — метка «IPv6 через VPN»; без наших цепочек там ничего нет, чтение безопасно
     // nat — подмена адреса для туннелей AmneziaWG; таблица есть на любом роутере (NAT в интернет)
-    [(false, "filter"), (false, "mangle"), (false, "nat"), (true, "filter"), (true, "mangle")].iter().map(|(v6, t)| (*v6, t.to_string())).collect()
+    [(false, "filter"), (false, "mangle"), (false, "nat"), (true, "filter"), (true, "mangle"), (true, "nat")].iter().map(|(v6, t)| (*v6, t.to_string())).collect()
 }
 
 #[cfg(test)]
@@ -1206,10 +1244,10 @@ mod tests {
         let all = PolicyRule { set: None, act: Act::Direct, ..original.clone() };
         p.rules = vec![original.clone(), original.clone(), all.clone(), original.clone()];
         let action = |r: &PolicyRule| (r.act == Act::Tunnel).then(|| vec!["-g".into(), "test".into()]);
-        let rows = classify(&p, &BTreeMap::new(), action).unwrap();
+        let rows = classify(&p.rules, &p.lan_subnets, &BTreeMap::new(), action).unwrap();
         assert_eq!(rows.len(), p.lan_subnets.len() + 1);
         p.rules = vec![all, original];
-        assert!(classify(&p, &BTreeMap::new(), action).is_none());
+        assert!(classify(&p.rules, &p.lan_subnets, &BTreeMap::new(), action).is_none());
     }
 
     fn spec() -> PolicySpec {
@@ -1306,6 +1344,50 @@ mod tests {
         assert_eq!(v6[0].join(" "), "-d fd00:10::/64 -j RETURN");
         assert!(p.iter().any(|e| matches!(e, Entry::Jump { v6: true, from, .. } if from == "FORWARD")));
         assert_eq!(our_mark_mask(&p), NF_MARK);
+    }
+
+    #[test]
+    fn dual_stack_rules_keep_exceptions_and_guard() {
+        let mut sp = two_tun();
+        sp.v6_rules = sp.rules.clone();
+        let direct = PolicyRule { from: "exception".into(), act: Act::Direct, set: Some("mittdirect6".into()), ..sp.rules[0].clone() };
+        sp.v6_rules.insert(0, direct);
+        for r in &mut sp.v6_rules[1..] {
+            if let Some(name) = &mut r.set { name.push('6'); }
+        }
+        let plan = build_plan(&sp, &["fd00:1::/64".into()], &whole(), false);
+        let cmds = labels(&plan).into_iter().collect::<Vec<_>>().join("\n");
+        assert!(cmds.contains("ip -6 rule") && cmds.contains("ip -6 route"), "{cmds}");
+        let v6rows = |letter| plan.iter().find_map(|e| match e {
+            Entry::Chain { chain, rows, v6: true, .. } if chain.starts_with(&format!("MITT_{letter}")) => Some(rows),
+            _ => None,
+        }).unwrap();
+        let rows = v6rows('C');
+        for local in ["fd00:1::/64", "ff00::/8", "fe80::/10"] {
+            assert!(rows.iter().any(|r| r[1] == local && r.last().unwrap() == "RETURN"));
+        }
+        assert!(rows.iter().find(|r| r.contains(&"mittdirect6".into())).unwrap().ends_with(&["-j".into(), "RETURN".into()]));
+        assert!(v6rows('Q').iter().any(|r| r.contains(&"NFQUEUE".into())));
+        assert!(v6rows('P').iter().all(|r| r.contains(&ZAPRET_TEST_SPORTS.to_string())));
+        assert!(v6rows('I').iter().all(|r| r.contains(&ZAPRET_TEST_QNUM.to_string())));
+        assert!(v6rows('F').iter().any(|r| r.contains(&"icmp6-port-unreachable".into())));
+        for t in sp.used_tunnels() {
+            assert!(plan.contains(&Entry::Route { v6: true, table: TABLE + u32::from(t.index), dev: Some(t.dev), metric: METRIC_TUN }));
+        }
+        let guard = build_plan(&sp, &[], &whole(), true);
+        assert!(guard.iter().any(|e| matches!(e, Entry::Route { v6: true, dev: None, .. })));
+        assert!(!guard.iter().any(|e| matches!(e, Entry::Route { v6: true, dev: Some(_), .. })));
+        assert!(!guard.iter().any(|e| matches!(e, Entry::Chain { v6: true, rows, .. } if rows.iter().any(|r| r.contains(&"NFQUEUE".into())))));
+    }
+
+    #[test]
+    fn ipv6_ipsets_preserve_family_and_old_journal() {
+        let t = "Name: mittabc6\nType: hash:ip\nHeader: family inet6 hashsize 1024 maxelem 65536 timeout 86400\n";
+        let e = parse_ipsets(t).pop().unwrap().1.unwrap();
+        assert_eq!(e.label(), "ipset create mittabc6 hash:ip family inet6 timeout 86400");
+        let v4: Entry = serde_json::from_str(r#"{"entry":"ipset","name":"mittabc","kind":"hash:net","timeout":null}"#).unwrap();
+        assert!(matches!(v4, Entry::Ipset { v6: false, .. }));
+        assert!(!serde_json::to_string(&v4).unwrap().contains("v6"));
     }
 
     #[test]
@@ -1607,8 +1689,8 @@ mod tests {
         let t = "Name: mitt0001d\nType: hash:ip\nRevision: 4\nHeader: family inet hashsize 1024 maxelem 65536 timeout 86400\nSize in memory: 120\nReferences: 1\nNumber of entries: 0\nMembers:\n\nName: other\nType: hash:ip\nHeader: family inet hashsize 1024 maxelem 65536\n\nName: mitt0002n\nType: hash:net\nRevision: 6\nHeader: family inet hashsize 1024 maxelem 65536\n";
         let s = parse_ipsets(t);
         assert_eq!(s.len(), 2);
-        assert_eq!(s[0].1, Ok(Entry::Ipset { name: "mitt0001d".into(), kind: "hash:ip".into(), timeout: Some(86400) }));
-        assert_eq!(s[1].1, Ok(Entry::Ipset { name: "mitt0002n".into(), kind: "hash:net".into(), timeout: None }));
+        assert_eq!(s[0].1, Ok(Entry::Ipset { v6: false, name: "mitt0001d".into(), kind: "hash:ip".into(), timeout: Some(86400) }));
+        assert_eq!(s[1].1, Ok(Entry::Ipset { v6: false, name: "mitt0002n".into(), kind: "hash:net".into(), timeout: None }));
     }
 
     #[test]

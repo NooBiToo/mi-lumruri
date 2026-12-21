@@ -78,13 +78,21 @@ else
   ch client skip "VPN выключен или сервер не настроен"
 fi
 
-if grep -q '"rules": *\[\]' "$RENDER/policy.json" 2>/dev/null; then
-  ch firewall skip "правил маршрутизации нет: сайты не выбраны"
-elif [ "$(iptables -w -t mangle -S PREROUTING 2>/dev/null | grep -c MITT_C)" -gt 0 ]; then
+if grep -q '"rules": *\[\]' "$RENDER/policy.json" 2>/dev/null && ! grep -q '"v6_rules"' "$RENDER/policy.json"; then
+  ch firewall skip "правил маршрутизации нет"
+elif { iptables -w -t mangle -S; iptables -w -t filter -S; iptables -w -t nat -S; ip6tables -w -t mangle -S; ip6tables -w -t filter -S; ip6tables -w -t nat -S; } 2>/dev/null | grep -q '^-A [A-Z]* .* -j MITT_'; then
   sets="$(ipset list -t 2>/dev/null | awk '/^Name: mitt/{n++; f=1; next} /^Name:/{f=0} f && /^Number of entries/{s+=$4} END{printf "наборов %d, адресов %d", n, s}')"
-  ch firewall ok "трафик устройств сортируется: $sets"
+  ch firewall ok "трафик устройств сортируется, $sets"
 else
   ch firewall bad "правила сортировки трафика не подключены"
+fi
+if grep -q '"v6_rules"' "$RENDER/policy.json" 2>/dev/null; then
+  n6="$(ipset list -t 2>/dev/null | awk '/^Name: /{f=($2 ~ /^mitt/)} f && /^Header: family inet6 /{n++} END{print n+0}')"
+  if ip -6 route show default 2>/dev/null | grep -q '^default'; then
+    ch ipv6 ok "внешний маршрут IPv6 есть, наборов IPv6 — $n6"
+  else
+    ch ipv6 warn "нет прямого маршрута IPv6 по умолчанию. Проверьте подключение провайдера. Наборов IPv6 — $n6"
+  fi
 fi
 
 if [ -f "$RENDER/dnsmasq-mitt.conf" ]; then
@@ -164,12 +172,23 @@ elif [ -n "$recent" ]; then ch restarts warn "перезапускались з�
 else ch restarts ok "за последние 10 минут программы не падали"; fi
 
 if [ -n "$site" ]; then
-  ip4="$(nslookup "$site" 127.0.0.1 2>/dev/null | awk '/^Name:/{f=1} f && /^Address [0-9]+: /{if ($3 ~ /^[0-9.]+$/) {print $3; exit}}')"
-  sets=""
-  if [ -n "$ip4" ]; then for s in $(ipset list -n 2>/dev/null | grep '^mitt'); do ipset test "$s" "$ip4" >/dev/null 2>&1 && sets="$sets $s"; done; fi
+  answers="$(nslookup "$site" 127.0.0.1 2>/dev/null | awk '/^Name:/{f=1} f && /^Address /{print $3} f && /^Address: /{print $2}')"
+  ip4="$(echo "$answers" | awk '/^[0-9.]+$/{print; exit}')"
+  ip6="$(echo "$answers" | awk '/^[a-fA-F0-9:]+$/ && /:/{print; exit}')"
+  sets=""; sets6=""
+  for s in $(ipset list -n 2>/dev/null | grep '^mitt'); do
+    [ -n "$ip4" ] && ipset test "$s" "$ip4" >/dev/null 2>&1 && sets="$sets $s"
+    [ -n "$ip6" ] && ipset test "$s" "$ip6" >/dev/null 2>&1 && sets6="$sets6 $s"
+  done
   http() { curl -s -o /dev/null --max-time 10 -w '%{http_code} %{time_total}' "$@" "https://$site/" 2>/dev/null; }
-  direct="$(http)"; tunnel=""; has_tun && tunnel="$(http --interface mitt0)"
-  printf 'domain\t%s\nip\t%s\nsets\t%s\ndirect\t%s\ntunnel\t%s\n' "$site" "$ip4" "${sets# }" "$direct" "$tunnel" >"$T/site.tsv"
+  direct=""; tunnel=""; direct6=""; tunnel6=""
+  if [ -n "$ip4" ]; then
+    direct="$(http -4 --resolve "$site:443:$ip4")"; has_tun && tunnel="$(http -4 --resolve "$site:443:$ip4" --interface mitt0)"
+  fi
+  if [ -n "$ip6" ] && grep -q '"v6_rules"' "$RENDER/policy.json"; then
+    direct6="$(http -6 --resolve "$site:443:[$ip6]")"; has_tun && tunnel6="$(http -6 --resolve "$site:443:[$ip6]" --interface mitt0)"
+  else ip6=""; fi
+  printf 'domain\t%s\nip\t%s\nsets\t%s\ndirect\t%s\ntunnel\t%s\nip6\t%s\nsets6\t%s\ndirect6\t%s\ntunnel6\t%s\n' "$site" "$ip4" "${sets# }" "$direct" "$tunnel" "$ip6" "${sets6# }" "$direct6" "$tunnel6" >"$T/site.tsv"
 fi
 
 tail -n 60 "$LOG/mitt.log" >"$T/log-service.txt" 2>/dev/null

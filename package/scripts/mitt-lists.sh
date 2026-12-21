@@ -1,6 +1,6 @@
 #!/bin/sh
 # mi-lumruri: готовые списки сайтов (снимок itdoginfo/allow-domains в релизе, обновления — в /data).
-#   mitt-lists.sh sync   — $ETC/categories/svc-<id>.list (домены) и svc-<id>-ip.list (IPv4) по каталогу релиза: из $DATA/lists
+#   mitt-lists.sh sync   — $ETC/categories/svc-<id>.list (домены) и svc-<id>-ip.list (IPv4 и IPv6) по каталогу релиза: из $DATA/lists
 #                          (обновлённый файл), иначе из payload/lists релиза; файл переписывается только при изменении.
 #                          Служба вызывает перед каждым render.
 #   mitt-lists.sh update — загрузка свежих файлов (curl стока, обычный маршрут роутера), проверка mi-tt-ctl category-check,
@@ -16,15 +16,16 @@ CURL="${MITT_CURL:-curl}"
 URL="${MITT_LISTS_URL:-https://raw.githubusercontent.com/itdoginfo/allow-domains/main}"
 SNAP="$REL/payload/lists"; UPD="$DATA/lists"; CAT="$LISTS_CAT"
 
-# строки «<id> <файл доменов> <файл IPv4|->» из каталога (JSON с отступами, его пишет tools/fetch-lists.sh);
+# строки «<id> <файл доменов> <файл IPv4|-> <файл IPv6|->» из каталога (JSON с отступами, его пишет tools/fetch-lists.sh);
 # запись с недопустимым id или путём пропускается
 rows() {
   awk 'function v(k,  s) { s = $0; sub(".*\"" k "\": *\"", "", s); sub("\".*", "", s); return s }
     function okp(p) { return p ~ /^[A-Za-z0-9_][A-Za-z0-9_.\/-]*$/ && p !~ /\.\./ }
     /"id":/ { id = v("id") } /"domains":/ { dm = v("domains") }
     /"ipv4":/ { ip = ($0 ~ /"ipv4": *null/) ? "-" : v("ipv4") }
-    /}/ { if (id ~ /^[a-z0-9][a-z0-9_-]*$/ && okp(dm) && (ip == "-" || okp(ip))) print id, dm, ip; id = ""; dm = ""; ip = "-" }
-    BEGIN { ip = "-" }' "$CAT"
+    /"ipv6":/ { ip6 = ($0 ~ /"ipv6": *null/) ? "-" : v("ipv6") }
+    /}/ { if (id ~ /^[a-z0-9][a-z0-9_-]*$/ && okp(dm) && (ip == "-" || okp(ip)) && (ip6 == "-" || okp(ip6))) print id, dm, ip, ip6; id = ""; dm = ""; ip = "-"; ip6 = "-" }
+    BEGIN { ip = "-"; ip6 = "-" }' "$CAT"
 }
 snapshot() { sed -n 's/^ *"date": *"\([0-9-]*\)".*/\1/p' "$CAT" | head -n 1; }
 # обновления из /data — только сделанные на снимке текущего релиза; пустой файл не в счёт
@@ -47,17 +48,28 @@ put() { # put <источник> <цель>: запись только при и
 }
 
 lists_sync() {
-  local id dm ip
+  local id dm ip ip6 both
   SYNCED=""
   # состояние последней проверки переживает перезагрузку: копия в /data
   [ -f "$STATE/lists.json" ] || [ ! -f "$UPD/.status" ] || { mkdir -p "$STATE"; cp "$UPD/.status" "$STATE/lists.json"; }
   [ -f "$CAT" ] || { nocat; return 0; }
-  mkdir -p "$ETC/categories"
+  mkdir -p "$ETC/categories" "$STATE"
   lock_take lists-sync 30 || { mlog "списки: синхронизация занята"; return 1; }
-  while read -r id dm ip; do
+  while read -r id dm ip ip6; do
     [ -n "$id" ] || continue
     put "$(src "$dm")" "$ETC/categories/svc-$id.list"
-    [ "$ip" = - ] || put "$(src "$ip")" "$ETC/categories/svc-$id-ip.list"
+    if [ "$ip6" != - ] && [ "$ip" != - ]; then
+      # Старые профили уже ссылаются на эту категорию. Файлы обновляются по отдельности.
+      both="$STATE/svc-$id-ip.$$"
+      if awk '{print}' "$(src "$ip")" "$(src "$ip6")" >"$both"; then
+        put "$both" "$ETC/categories/svc-$id-ip.list"
+      else
+        mlog "списки: не удалось объединить подсети $id"
+      fi
+      rm -f "$both"
+    elif [ "$ip" != - ]; then put "$(src "$ip")" "$ETC/categories/svc-$id-ip.list"
+    elif [ "$ip6" != - ]; then put "$(src "$ip6")" "$ETC/categories/svc-$id-ip.list"
+    fi
   done <<EOF
 $(rows)
 EOF
@@ -105,7 +117,7 @@ lists_update() {
     cmp -s "$f" "$UPD/$p" && continue
     { mkdir -p "$(dirname "$UPD/$p")" && cp "$f" "$UPD/$p.t" && mv -f "$UPD/$p.t" "$UPD/$p"; } || { err "$p" "запись в /data не удалась"; rm -f "$UPD/$p.t"; }
   done <<EOF
-$(rows | awk '{ print "domain", $2; if ($3 != "-") print "ip", $3 }')
+$(rows | awk '{ print "domain", $2; if ($3 != "-") print "ip", $3; if ($4 != "-") print "ip", $4 }')
 EOF
   [ -z "$changed" ] || echo "$now" >"$UPD/.updated"
   k="$(cat "$UPD/.updated" 2>/dev/null)"; case "$k" in ''|*[!0-9]*) ;; *) upd="$k";; esac

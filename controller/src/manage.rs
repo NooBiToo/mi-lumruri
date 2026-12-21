@@ -262,10 +262,17 @@ fn diag_report() -> Response {
         let kv: BTreeMap<&str, &str> = t.lines().filter_map(|l| l.split_once('\t')).collect();
         let sets: Vec<&str> = kv.get("sets").map(|s| s.split_whitespace().collect()).unwrap_or_default();
         let ip = kv.get("ip").copied().filter(|s| !s.is_empty());
+        let ip6 = kv.get("ip6").copied().filter(|s| !s.is_empty());
+        let sets6: Vec<&str> = kv.get("sets6").map(|s| s.split_whitespace().collect()).unwrap_or_default();
         json!({
             "domain": kv.get("domain").copied().unwrap_or(""),
             "ip": ip,
-            "route": ip.and_then(|_| site_route(&sets, &d)),
+            "route": ip.and_then(|_| site_route(&sets, &d, "rules")),
+            "ipv6": ip6.map(|ip| json!({
+                "ip": ip, "route": site_route(&sets6, &d, "v6_rules"),
+                "direct": http_probe(kv.get("direct6").copied()),
+                "tunnel": http_probe(kv.get("tunnel6").copied())
+            })),
             "direct": http_probe(kv.get("direct").copied()),
             "tunnel": http_probe(kv.get("tunnel").copied()),
         })
@@ -290,10 +297,10 @@ fn http_probe(v: Option<&str>) -> Value {
 
 /// Действие первого правила политики, чей набор содержит адрес сайта (или правила без набора — «всё остальное»).
 /// Устройство не учитывается: правила «для выбранных устройств» показываются как для всех.
-fn site_route(sets: &[&str], run: &Path) -> Option<String> {
+fn site_route(sets: &[&str], run: &Path, rules: &str) -> Option<String> {
     let policy = run.parent()?.join("render").join("policy.json");
     let v: Value = serde_json::from_slice(&std::fs::read(policy).ok()?).ok()?;
-    for r in v.get("rules")?.as_array()? {
+    for r in v.get(rules)?.as_array()? {
         let hit = match r.get("set").and_then(Value::as_str) {
             Some(s) => sets.contains(&s),
             None => true,

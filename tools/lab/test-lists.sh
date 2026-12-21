@@ -71,7 +71,8 @@ s=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$W/$1/root/tmp/mi-lum
 check() { local r; r="$(j "$1" "$3")"; if [ "$r" = True ]; then ok "$1: $2"; else bad "$1: $2 → $r; lists.json: $(cat "$W/$1/root/tmp/mi-lumruri/run/lists.json" 2>/dev/null); вывод: $(tail -5 "$W/$1/out")"; fi; }
 ino() { stat -c %i "$1" 2>/dev/null; }
 
-NFILES="$(python3 -I -c 'import json,sys;c=json.load(open(sys.argv[1]));print(len(c["services"])+sum(1 for s in c["services"] if s["ipv4"]))' "$ROOT/package/lists/catalog.json")"
+NCATS="$(python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["services"];print(len(s)+sum(1 for x in s if x.get("ipv4") or x.get("ipv6")))' "$ROOT/package/lists/catalog.json")"
+NFILES="$(python3 -I -c 'import json,sys;c=json.load(open(sys.argv[1]));print(len(c["services"])+sum(1 for s in c["services"] for k in ("ipv4","ipv6") if s.get(k)))' "$ROOT/package/lists/catalog.json")"
 COMMIT="$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$ROOT/package/lists/catalog.json")"
 SNAPDATE="$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["date"])' "$ROOT/package/lists/catalog.json")"
 A="$W/a/root"; CATD="$A/data/mi-lumruri/etc/categories"; UPD="$A/data/mi-lumruri/lists"; RUNS="$A/tmp/mi-lumruri/run"
@@ -79,9 +80,9 @@ A="$W/a/root"; CATD="$A/data/mi-lumruri/etc/categories"; UPD="$A/data/mi-lumruri
 echo "(а) sync из пакета"
 root a; lists a sync
 t "a: svc-youtube.list — из снимка релиза" 'cmp -s "$CATD/svc-youtube.list" "$ROOT/package/lists/Services/youtube.lst"'
-t "a: svc-meta-ip.list — подсети IPv4 из снимка" 'cmp -s "$CATD/svc-meta-ip.list" "$ROOT/package/lists/Subnets/IPv4/meta.lst"'
+t "a: svc-meta-ip.list — подсети IPv4 и IPv6 из снимка" 'awk "{print}" "$ROOT/package/lists/Subnets/IPv4/meta.lst" "$ROOT/package/lists/Subnets/IPv6/meta.lst" | cmp -s "$CATD/svc-meta-ip.list" -'
 t "a: у YouTube подсетей в каталоге нет — svc-youtube-ip.list не создан" '[ ! -e "$CATD/svc-youtube-ip.list" ]'
-t "a: все $NFILES файлов каталога разложены" '[ "$(ls "$CATD" | grep -c "^svc-.*\.list$")" = "$NFILES" ]'
+t "a: все $NCATS категорий разложены" '[ "$(ls "$CATD" | grep -c "^svc-.*\.list$")" = "$NCATS" ]'
 I0="$(ino "$CATD/svc-youtube.list")"; lists a sync
 t "a: повторный sync без изменений файл не переписывает" '[ "$(ino "$CATD/svc-youtube.list")" = "$I0" ]'
 

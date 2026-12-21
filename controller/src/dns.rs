@@ -65,7 +65,7 @@ pub struct DnsPlan {
     pub sets: BTreeMap<String, BTreeSet<String>>,
     /// Домены правил «через TrustTunnel»: их вопросы идут к резолверу туннеля.
     pub tunnel_domains: BTreeSet<String>,
-    /// IPv4 резолвера туннеля.
+    /// IP-адрес резолвера туннеля.
     pub resolver: String,
 }
 

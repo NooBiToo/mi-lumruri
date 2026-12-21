@@ -18,7 +18,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 // Общая базовая платформа для обеих прошивок. Старые клиенты читают подписанный манифест со строгой схемой.
 const TARGET = 'rc06-1.1.38-aarch64'
-const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.22.0'
+const VERSION = args.includes('--version') ? args[args.indexOf('--version') + 1] : '0.23.0'
 const OUT = args.includes('--out') ? args[args.indexOf('--out') + 1] : join(ROOT, 'out', 'package')
 const PKG = join(OUT, 'mi-lumruri')
 const DL = join(ROOT, '.tools', 'lab', 'dl')
@@ -71,7 +71,7 @@ if (!AWG_BIN) {
   })
 }
 // модуль tgws (mi-tt-tgws): версия программы — меняется вместе с её кодом
-const TGWS_VER = '1.0.0'
+const TGWS_VER = '1.1.0'
 const ZAP = join(ROOT, '.tools', 'lab', 'zapret2', 'zapret2-v1.0.9')
 if (!existsSync(join(ZAP, 'binaries', 'linux-arm64', 'nfqws2'))) throw new Error('нет zapret2: tools/lab/fetch-zapret.sh')
 

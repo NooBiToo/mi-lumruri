@@ -27,12 +27,12 @@ func discord(mode string) error {
 	deadline := time.Now().Add(10 * time.Second)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip"+probeFamily(), host)
 	if err != nil {
 		return err
 	}
 	if len(ips) == 0 {
-		return errors.New("no IPv4 address")
+		return errors.New("no address for selected IP family")
 	}
 	dst := net.JoinHostPort(ips[0].String(), "443")
 	// Do not immediately reuse the same NAT tuple after a failed strategy.
@@ -40,7 +40,7 @@ func discord(mode string) error {
 	for n := 0; n < 100; n++ {
 		port := 61000 + (first+n)%100
 		dialer := net.Dialer{LocalAddr: &net.TCPAddr{Port: port}}
-		raw, err := dialer.DialContext(ctx, "tcp4", dst)
+		raw, err := dialer.DialContext(ctx, "tcp"+probeFamily(), dst)
 		if err != nil {
 			var op *net.OpError
 			if errors.As(err, &op) && op.Source != nil && !op.Timeout() && ctx.Err() == nil {

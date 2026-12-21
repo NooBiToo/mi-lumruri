@@ -2,7 +2,7 @@
 //
 // Канонический вид:
 // - сеть `home` — мост и подсеть LAN роутера;
-// - категории `svc-<id>` (домены) и `svc-<id>-ip` (подсети IPv4) отмеченных списков; файлы списков служба роутера
+// - категории `svc-<id>` (домены) и `svc-<id>-ip` (подсети IPv4 и IPv6) отмеченных списков; файлы списков служба роутера
 //   кладёт в categories/ сама по каталогу релиза;
 // - группы `vpn-sites` (списки и свои домены), `zapret-sites` (сайты с обходом блокировок без VPN: списки и домены),
 //   `vpn-except` (исключения), `vpn-all` (весь IPv4: 0.0.0.0/1 и 128.0.0.0/1), `tgws-sites` (Telegram через
@@ -177,8 +177,9 @@ export function toConfig(base: Config, s: Simple, lan: Lan, catalog: ListCatalog
       const name = cleanName(svc.name) || id
       categories.push({ id: `svc-${id}`, name, kind: 'domain', source: SOURCE_PREFIX + svc.domains })
       into.push({ type: 'category', id: `svc-${id}` })
-      if (svc.ipv4) {
-        categories.push({ id: `svc-${id}-ip`, name: cleanName(`${name}: подсети`), kind: 'ip', source: SOURCE_PREFIX + svc.ipv4 })
+      const subnetList = svc.ipv4 ?? svc.ipv6
+      if (subnetList) {
+        categories.push({ id: `svc-${id}-ip`, name: cleanName(`${name}: подсети`), kind: 'ip', source: SOURCE_PREFIX + subnetList })
         into.push({ type: 'category', id: `svc-${id}-ip` })
       }
     }
@@ -292,7 +293,8 @@ export function toConfig(base: Config, s: Simple, lan: Lan, catalog: ListCatalog
   if (base.dns !== undefined) out.dns = base.dns
   if (base.zapret !== undefined) out.zapret = base.zapret
   if (base.schedule !== undefined) out.schedule = base.schedule
-  if (base.ipv6_via_vpn) out.ipv6_via_vpn = true
+  if (base.ipv6_policy) out.ipv6_policy = true
+  else if (base.ipv6_via_vpn) out.ipv6_via_vpn = true
   if (base.device_names && Object.keys(base.device_names).length) out.device_names = base.device_names
   if (base.panel_origins?.length) out.panel_origins = base.panel_origins
   if (base.history) out.history = base.history

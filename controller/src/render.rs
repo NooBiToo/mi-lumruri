@@ -509,6 +509,7 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
     };
 
     let mut rules: Vec<PolicyRule> = Vec::new();
+    let mut v6_rules: Vec<PolicyRule> = Vec::new();
     let mut sets: BTreeMap<String, SetSpec> = BTreeMap::new();
     let mut dns = DnsPlan { resolver: cfg.dns.as_ref().map(|d| d.resolver().to_string()).unwrap_or_else(|| DEFAULT_TUNNEL_RESOLVER.into()), ..Default::default() };
     let mut v6_block: BTreeSet<SrcMatch> = BTreeSet::new();
@@ -551,7 +552,7 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
             },
         };
         let Some((act, tun)) = act_of(&r.action, &format!("{path}.action"), &mut issues) else { continue };
-        let (mut domains, mut nets) = (BTreeSet::new(), BTreeSet::new());
+        let (mut domains, mut nets, mut nets6) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for d in expand(&r.destination, &idx) {
             match d {
                 Dest::Domain(x) => {
@@ -564,7 +565,7 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
                 Dest::Net(c) if c.addr.is_ipv4() => {
                     nets.insert(c.to_string());
                 }
-                Dest::Net(_) => v6_warned = true,
+                Dest::Net(c) => { nets6.insert(c.to_string()); }
                 Dest::Category(id) => {
                     let kind = idx.categories[id.as_str()].kind;
                     for e in lists.get(&id).map(Vec::as_slice).unwrap_or_default() {
@@ -575,7 +576,7 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
                             CategoryKind::Ip if !e.contains(':') => {
                                 nets.insert(e.clone());
                             }
-                            CategoryKind::Ip => v6_warned = true,
+                            CategoryKind::Ip => { nets6.insert(e.clone()); }
                         }
                     }
                 }
@@ -584,8 +585,12 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
         let base = set_base(&r.destination);
         let mut add_rule = |name: String, kind: SetKind, entries: Vec<String>| {
             sets.entry(name.clone()).or_insert(SetSpec { name: name.clone(), kind, entries });
+            let family_rules = match kind {
+                SetKind::Dns6 | SetKind::Static6 => &mut v6_rules,
+                _ => &mut rules,
+            };
             for src in &srcs {
-                rules.push(PolicyRule { from: r.id.clone(), src: src.clone(), set: Some(name.clone()), act, tun });
+                family_rules.push(PolicyRule { from: r.id.clone(), src: src.clone(), set: Some(name.clone()), act, tun });
             }
         };
         if !domains.is_empty() {
@@ -596,13 +601,31 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
                     dns.tunnel_domains.insert(d.clone());
                 }
             }
+            if cfg.ipv6_policy {
+                let name6 = format!("{name}6");
+                for d in &domains {
+                    dns.sets.entry(d.clone()).or_default().insert(name6.clone());
+                }
+                add_rule(name6, SetKind::Dns6, Vec::new());
+            }
             add_rule(name, SetKind::Dns, Vec::new());
         }
         let all_v4 = covers_all_v4(&nets);
         if !nets.is_empty() {
             add_rule(format!("{base}n"), SetKind::Static, nets.into_iter().collect());
         }
-        if act != Act::Direct {
+        if cfg.ipv6_policy {
+            // «Весь интернет» в существующих настройках панели записан двумя половинами IPv4.
+            if all_v4 {
+                nets6.extend(["::/1".to_string(), "8000::/1".to_string()]);
+            }
+            if !nets6.is_empty() {
+                add_rule(format!("{base}n6"), SetKind::Static6, nets6.into_iter().collect());
+            }
+        } else if !nets6.is_empty() {
+            v6_warned = true;
+        }
+        if !cfg.ipv6_policy && act != Act::Direct {
             v6_block.extend(srcs.iter().cloned());
         }
         if act == Act::Tunnel && all_v4 {
@@ -619,36 +642,42 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
                         if act == Act::Tunnel {
                             tunnel_all.insert((tun, src.clone()));
                         }
-                        v6_block.insert(src);
+                        if cfg.ipv6_policy {
+                            v6_rules.push(PolicyRule { from: "default_action".into(), src, set: None, act, tun });
+                        } else {
+                            v6_block.insert(src);
+                        }
                     }
                 }
                 Err(i) => issues.push(i),
             }
         }
     }
-    // Совпадение по домену точнее совпадения по подсети: в каждой подряд идущей группе правил одного источника правила
-    // с доменными наборами проверяются раньше правил с подсетями. Иначе подсети одного сервиса перекрывают домены
-    // другого: у Discord в списке — подсети Cloudflare (104.16.0.0/12, 172.64.0.0/13), и сайты на Cloudflare из списка
-    // VPN (свой сайт, ifconfig.co) уходили с обходом блокировок мимо туннеля. Правило без набора — граница: его порядок
-    // не меняется.
-    let dns_set = |r: &PolicyRule| r.set.as_ref().and_then(|n| sets.get(n)).is_some_and(|x| x.kind == SetKind::Dns);
-    let mut i = 0;
-    while i < rules.len() {
-        if rules[i].set.is_none() {
-            i += 1;
-            continue;
+    for rules in [&mut rules, &mut v6_rules] {
+        // Совпадение по домену точнее совпадения по подсети: в каждой подряд идущей группе правил одного источника правила
+        // с доменными наборами проверяются раньше правил с подсетями. Иначе подсети одного сервиса перекрывают домены
+        // другого: у Discord в списке — подсети Cloudflare (104.16.0.0/12, 172.64.0.0/13), и сайты на Cloudflare из списка
+        // VPN (свой сайт, ifconfig.co) уходили с обходом блокировок мимо туннеля. Правило без набора — граница: его порядок
+        // не меняется.
+        let dns_set = |r: &PolicyRule| r.set.as_ref().and_then(|n| sets.get(n)).is_some_and(|x| matches!(x.kind, SetKind::Dns | SetKind::Dns6));
+        let mut i = 0;
+        while i < rules.len() {
+            if rules[i].set.is_none() {
+                i += 1;
+                continue;
+            }
+            let mut j = i;
+            // источник «вся сеть» — это несколько мостов: правила для них идут вперемешку и считаются одним источником
+            let same = |a: &SrcMatch, b: &SrcMatch| a == b || (matches!(a, SrcMatch::Bridge { .. }) && matches!(b, SrcMatch::Bridge { .. }));
+            while j < rules.len() && rules[j].set.is_some() && same(&rules[j].src, &rules[i].src) {
+                j += 1;
+            }
+            rules[i..j].sort_by_key(|r| !dns_set(r));
+            i = j;
         }
-        let mut j = i;
-        // источник «вся сеть» — это несколько мостов: правила для них идут вперемешку и считаются одним источником
-        let same = |a: &SrcMatch, b: &SrcMatch| a == b || (matches!(a, SrcMatch::Bridge { .. }) && matches!(b, SrcMatch::Bridge { .. }));
-        while j < rules.len() && rules[j].set.is_some() && same(&rules[j].src, &rules[i].src) {
-            j += 1;
-        }
-        rules[i..j].sort_by_key(|r| !dns_set(r));
-        i = j;
     }
     // Telegram через WebSocket: запасной путь — туннель выбранного сервера (он нужен плану и запускается) или напрямую
-    let uses_tgws = rules.iter().any(|r| r.act == Act::TgWs);
+    let uses_tgws = rules.iter().chain(&v6_rules).any(|r| r.act == Act::TgWs);
     let tgws_via = match cfg.tgws.as_ref().and_then(|t| t.via.clone()).filter(|_| uses_tgws) {
         Some(id) => match act_of(&Action::Profile { id }, "tgws.via", &mut issues) {
             Some((Act::Tunnel, n)) => Some(n),
@@ -682,21 +711,27 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
     let v6_tun = first.unwrap_or(0);
     let tunnel_all: BTreeSet<SrcMatch> = tunnel_all.into_iter().filter(|(n, _)| *n == v6_tun).map(|(_, x)| x).collect();
     // IPv6 через VPN: включён в настройках, есть туннель и источники «всё через VPN»
-    let ipv6 = cfg.ipv6_via_vpn && !used.is_empty() && !tunnel_all.is_empty();
+    let ipv6 = !cfg.ipv6_policy && cfg.ipv6_via_vpn && !used.is_empty() && !tunnel_all.is_empty();
     let zcfg = cfg.zapret.clone().unwrap_or_default();
-    let uses_zapret = rules.iter().any(|r| r.act == Act::Zapret);
+    let uses_zapret = rules.iter().chain(&v6_rules).any(|r| r.act == Act::Zapret);
     // запасные IP сервера-домена (служба: MI_TT_SERVER_ADDRS — файл «домен IP» после удачных подключений)
     let known_addrs = std::env::var("MI_TT_SERVER_ADDRS").ok().filter(|s| !s.is_empty()).and_then(|f| std::fs::read_to_string(f).ok());
     let mut tunnels = Vec::new();
     for (&n, p) in &used {
         let dev = tun_device(n);
-        let v6 = ipv6 && n == v6_tun;
+        let dns6 = n == dns_tun && dns.resolver.contains(':') && !dns.tunnel_domains.is_empty();
+        let v6 = dns6 || (ipv6 && n == v6_tun) || v6_rules.iter().any(|r| {
+            (r.act == Act::Tunnel && r.tun == n) || (r.act == Act::TgWs && tgws_via == Some(n))
+        });
         let fail_open = p.on_failure == FailurePolicy::Direct;
         if p.kind == crate::model::ProfileKind::Amneziawg {
             // сервер модуля amneziawg: конфигурация из секретов (проверена в act_of)
             let text = secrets.profiles[p.id.as_str()].link.as_deref().unwrap_or_default();
             let mut c = crate::awg::parse(text).map_err(|m| vec![Issue::new(format!("secrets.profiles.{}.link", p.id), "bad_link", m)])?;
             c.mtu = p.mtu.or(c.mtu);
+            if v6 && cfg.ipv6_policy && !c.addresses.iter().any(|a| a.contains(':')) {
+                return Err(vec![Issue::new(format!("profiles.{}", p.id), "missing_ipv6", "для правил IPv6 нужен адрес IPv6 в конфигурации AmneziaWG")]);
+            }
             tunnels.push(TunRender {
                 index: n,
                 profile: p.id.clone(),
@@ -764,6 +799,7 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
     }
     let policy = PolicySpec {
         rules,
+        v6_rules,
         sets: sets.into_values().collect(),
         lan_subnets: cfg.networks.iter().filter_map(net_subnet).collect::<BTreeSet<_>>().into_iter().collect(),
         tun: tunnels.iter().find(|t| t.index == 0).map(|t| t.dev.clone()).unwrap_or_default(),
@@ -780,7 +816,7 @@ pub fn render(cfg: &Config, secrets: &Secrets, lists: &Lists) -> Result<Rendered
         masq: tunnels.iter().filter(|t| t.engine == Engine::AmneziaWg).map(|t| t.dev.clone()).collect(),
         tgws_via,
     };
-    if cfg.ipv6_via_vpn && !tunnels.is_empty() && tunnel_all.is_empty() {
+    if !cfg.ipv6_policy && cfg.ipv6_via_vpn && !tunnels.is_empty() && tunnel_all.is_empty() {
         warnings.push("IPv6 через VPN действует только для «всё через VPN»: при выборе отдельных сайтов IPv6 устройств закрыт".into());
     }
     if tunnels.is_empty() {

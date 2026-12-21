@@ -55,6 +55,7 @@ case "$url" in *generate_204) echo '204 0';; *videoplayback*) echo '206 65536 vi
 EOF
 cat >"$bin/quic-probe" <<'EOF'
 #!/bin/sh
+echo "$1 $MITT_PROBE_FAMILY" >>"$ZLAB/probe-families"
 cur=$(cat "$ZLAB/current" 2>/dev/null)
 case "$1" in
  discord-api|discord-gateway)
@@ -87,6 +88,20 @@ assert s['state']=='done' and s['applied'] and not s['general'],s
 for key,expected in [('discord','d15'),('youtube','yv42'),('video','gv2'),('quic','q5')]:
     assert s[key]['id']==expected and s['checks'][key]['opened']==s['checks'][key]['total'],s
 PY
+# Имитация двух прямых маршрутов и ответа DNS по обоим семействам.
+printf '{"v6_rules":[{}]}\n' >"$run/render/policy.json"
+printf '#!/bin/sh\necho default\n' >"$bin/ip"
+printf '#!/bin/sh\necho "Name: test"\necho "Address 1: 192.0.2.1"\necho "Address 2: 2001:db8::1"\n' >"$bin/nslookup"
+chmod +x "$bin/ip" "$bin/nslookup"
+: >"$ZLAB/probe-families"
+test_script quick
+for family in 4 6; do
+  grep -qx "discord-api $family" "$ZLAB/probe-families"
+  grep -qx "discord-gateway $family" "$ZLAB/probe-families"
+  grep -qx "www.youtube.com $family" "$ZLAB/probe-families"
+done
+rm "$run/render/policy.json"
+echo 'PASS: IPv4 and IPv6 probes for Discord and QUIC'
 cp "$run/run/zapret-test.json" "$d/manual"
 touch "$d/monitor"
 test_script watch

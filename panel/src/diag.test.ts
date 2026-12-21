@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { overall, overallText, reportText, siteVerdict } from './diag'
+import { overall, overallText, reportText, siteVerdict, siteVerdicts } from './diag'
 import type { DiagCheck, DiagSite } from './api'
 
 const c = (id: string, status: DiagCheck['status']): DiagCheck => ({ id, status, detail: 'подробность' })
@@ -20,6 +20,9 @@ describe('диагностика', () => {
     expect(siteVerdict({ ...s, route: 'zapret', direct: { code: 301, seconds: 0.2 } }).detail).toMatch(/не для самого роутера/)
     expect(siteVerdict({ ...s, ip: null }).status).toBe('bad')
     expect(siteVerdict({ ...s, tunnel: null }).status).toBe('warn')
+    const ipv6 = { ...s, ip: '2001:db8::1', route: 'block' as const }
+    expect(siteVerdicts({ ...s, ipv6 }).map(v => v.status)).toEqual(['ok', 'warn'])
+    expect(siteVerdicts({ ...s, ip: null, ipv6 })).toHaveLength(1)
   })
   it('отчёт: итоги, сайт и журналы', () => {
     const t = reportText({ ok: true, finished: 1795085385, checks: [c('client', 'bad')], issues: [],

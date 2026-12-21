@@ -267,7 +267,7 @@ struct Stats {
 fn connect(a: SocketAddr, device: Option<&str>, mark: u32) -> std::io::Result<TcpStream> {
     #[cfg(target_os = "linux")]
     {
-        let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+        let s = socket2::Socket::new(socket2::Domain::for_address(a), socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
         if mark != 0 {
             s.set_mark(mark)?;
         }
@@ -285,17 +285,22 @@ fn connect(a: SocketAddr, device: Option<&str>, mark: u32) -> std::io::Result<Tc
 }
 
 #[cfg(target_os = "linux")]
-fn original_dst(s: &TcpStream) -> Option<SocketAddrV4> {
-    socket2::SockRef::from(s).original_dst().ok()?.as_socket_ipv4()
+fn original_dst(s: &TcpStream) -> Option<SocketAddr> {
+    let sock = socket2::SockRef::from(s);
+    if s.local_addr().ok()?.is_ipv6() {
+        sock.original_dst_ipv6().ok()?.as_socket()
+    } else {
+        sock.original_dst().ok()?.as_socket()
+    }
 }
 #[cfg(not(target_os = "linux"))]
-fn original_dst(_s: &TcpStream) -> Option<SocketAddrV4> {
+fn original_dst(_s: &TcpStream) -> Option<SocketAddr> {
     None
 }
 
 /// Запасной путь: исходный адрес как есть — через туннель или напрямую; уже прочитанное начало отправляется первым.
-fn fallback(cfg: &Cfg, client: TcpStream, dst: SocketAddrV4, head: &[u8]) -> Result<(), String> {
-    let mut up = connect(SocketAddr::V4(dst), cfg.via_device.as_deref(), cfg.via_mark).map_err(|e| format!("{dst}: {e}"))?;
+fn fallback(cfg: &Cfg, client: TcpStream, dst: SocketAddr, head: &[u8]) -> Result<(), String> {
+    let mut up = connect(dst, cfg.via_device.as_deref(), cfg.via_mark).map_err(|e| format!("{dst}: {e}"))?;
     up.write_all(head).map_err(|e| e.to_string())?;
     let (mut c2, mut u2) = (client.try_clone().map_err(|e| e.to_string())?, up.try_clone().map_err(|e| e.to_string())?);
     let t = std::thread::spawn(move || {
@@ -522,6 +527,8 @@ fn relay_ws(cfg: &Cfg, client: TcpStream, ip: Ipv4Addr, tag: [u8; 4], dc: i16, m
 
 fn handle(cfg: &Cfg, st: &Stats, mut client: TcpStream) -> Result<(), String> {
     let dst = original_dst(&client).ok_or("нет исходного адреса (SO_ORIGINAL_DST)")?;
+    // У IPv6 не угадываем номер дата-центра по адресу. Используем номер из MTProto или запасной путь.
+    let address_dc = || match dst { SocketAddr::V4(a) => dc_of_ip(*a.ip()), SocketAddr::V6(_) => None };
     client.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).map_err(|e| e.to_string())?;
     // начало потока: 4 байта отличают открытый транспорт, обфусцированный — 64 байта
     let mut head = Vec::with_capacity(64);
@@ -536,9 +543,9 @@ fn handle(cfg: &Cfg, st: &Stats, mut client: TcpStream) -> Result<(), String> {
     let first4: [u8; 4] = head[..4].try_into().unwrap_or_default();
     // (тег, DC, от клиента, к клиенту, данные после начала)
     let plan: Option<([u8; 4], i16, Side, Side, Vec<u8>)> = if first4[0] == 0xef {
-        dc_of_ip(*dst.ip()).map(|dc| (TAG_ABRIDGED, dc, Side::Plain, Side::Plain, head[1..].to_vec()))
+        address_dc().map(|dc| (TAG_ABRIDGED, dc, Side::Plain, Side::Plain, head[1..].to_vec()))
     } else if first4 == TAG_INTERMEDIATE || first4 == TAG_PADDED {
-        dc_of_ip(*dst.ip()).map(|dc| (first4, dc, Side::Plain, Side::Plain, Vec::new()))
+        address_dc().map(|dc| (first4, dc, Side::Plain, Side::Plain, Vec::new()))
     } else if first4[0] == 0x16 || [*b"GET ", *b"POST", *b"HEAD", *b"OPTI"].contains(&first4) {
         None
     } else {
@@ -553,7 +560,7 @@ fn handle(cfg: &Cfg, st: &Stats, mut client: TcpStream) -> Result<(), String> {
         parse_obfuscated(&init).and_then(|o| {
             // DC из начала; 0 или неизвестный — по адресу (медиа — со знаком из начала)
             let known = |d: i16| matches!(d.unsigned_abs(), 1..=5 | 203);
-            let dc = if known(o.dc) { o.dc } else { dc_of_ip(*dst.ip())? };
+            let dc = if known(o.dc) { o.dc } else { address_dc()? };
             Some((o.tag, dc, Side::Obf(o.dec), Side::Obf(o.enc), Vec::new()))
         })
     };
@@ -662,10 +669,12 @@ fn main() {
         return;
     }
     let (mut listen, mut dcs, mut via_device, mut via_mark, mut status, mut probe_dc) = (None, BTreeMap::new(), None, 0u32, None, None);
+    let mut ipv6 = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut v = || it.next().cloned().unwrap_or_else(|| usage(&format!("{a}: нет значения")));
         match a.as_str() {
+            "--ipv6" => ipv6 = true,
             "--listen" => listen = Some(v().parse::<SocketAddr>().unwrap_or_else(|_| usage("--listen: адрес:порт"))),
             "--dc" => {
                 let x = v();
@@ -720,6 +729,30 @@ fn main() {
             }
         });
     }
+    if ipv6 {
+        let v6 = listen6(listen.port()).unwrap_or_else(|e| usage(&format!("IPv6: {e}")));
+        let (cfg, st) = (Arc::clone(&cfg), Arc::clone(&st));
+        std::thread::spawn(move || serve(v6, cfg, st));
+    }
+    serve(l, cfg, st);
+}
+
+#[cfg(target_os = "linux")]
+fn listen6(port: u16) -> std::io::Result<TcpListener> {
+    let socket = socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::STREAM, None)?;
+    socket.set_only_v6(true)?;
+    socket.set_reuse_address(true)?;
+    socket.bind(&SocketAddr::from(([0u16; 8], port)).into())?;
+    socket.listen(128)?;
+    Ok(socket.into())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn listen6(port: u16) -> std::io::Result<TcpListener> {
+    TcpListener::bind(("::", port))
+}
+
+fn serve(l: TcpListener, cfg: Arc<Cfg>, st: Arc<Stats>) {
     for c in l.incoming() {
         let Ok(c) = c else { continue };
         let _ = c.set_nodelay(true);

@@ -62,7 +62,7 @@ export type UpdateCheck = 'daily' | 'weekly' | 'manual'
 export interface ScheduleConfig { lists?: ListsUpdate; zapret_check?: ZapretCheck; update_check?: UpdateCheck }
 
 export interface DnsConfig {
-  /** Публичный IPv4 DNS-сервера для доменов, идущих через TrustTunnel; запросы к нему идут через туннель. По умолчанию 1.1.1.1. */
+  /** Публичный адрес DNS-сервера для доменов, идущих через TrustTunnel; запросы к нему идут через туннель. По умолчанию 1.1.1.1. */
   tunnel_resolver?: string
   /** DoH/DoT поверх туннеля для доменов VPN (только готовые серверы). */
   tunnel_secure?: 'doh' | 'dot'
@@ -103,6 +103,7 @@ export interface Config {
   zapret?: ZapretConfig
   /** IPv6 через VPN для источников «весь интернет через VPN». */
   ipv6_via_vpn?: boolean
+  ipv6_policy?: boolean
   /** Имена устройств от пользователя (MAC → имя): только для экрана «Устройства». */
   device_names?: Record<string, string>
   /** Дополнительные адреса панели (https://хост[:порт]), например обратный прокси. */
@@ -231,7 +232,7 @@ export interface Lan { bridge: string; subnet: string; address: string }
 export interface RouterResponse { ok: boolean; lan?: Lan; issues: Issue[]; error?: ApiError }
 
 /** Запись каталога готовых списков (снимок itdoginfo/allow-domains в пакете). */
-export interface CatalogService { id: string; name: string; group: string; domains: string; ipv4: string | null }
+export interface CatalogService { id: string; name: string; group: string; domains: string; ipv4: string | null; ipv6?: string | null }
 export interface ListCatalog { source: string; commit: string; date: string; services: CatalogService[] }
 /** Итог последней проверки обновлений списков (mitt-lists.sh update); время — unix-секунды. */
 export interface ListsStatus { snapshot: string; updated: number | null; checked: number; ok: boolean; errors: string[] }
@@ -242,7 +243,8 @@ export type DiagStatus = 'ok' | 'warn' | 'bad' | 'skip'
 export interface DiagCheck { id: string; status: DiagStatus; detail: string }
 /** Пробный запрос к сайту: код 0 — нет ответа; время — секунды. */
 export interface DiagProbe { code: number; seconds: number | null }
-export interface DiagSite { domain: string; ip: string | null; route: 'tunnel' | 'direct' | 'zapret' | 'block' | null; direct: DiagProbe | null; tunnel: DiagProbe | null }
+interface SiteResult { ip: string | null; route: 'tunnel' | 'direct' | 'zapret' | 'block' | 'tg_ws' | null; direct: DiagProbe | null; tunnel: DiagProbe | null }
+export interface DiagSite extends SiteResult { domain: string; ipv6?: SiteResult | null }
 export interface DiagResponse {
   ok: boolean; running?: boolean; started?: number | null; finished?: number | null; checks?: DiagCheck[]; site?: DiagSite | null
   logs?: { service: string[]; trusttunnel: string[]; nfqws2: string[] }; queued?: boolean; issues: Issue[]; error?: ApiError

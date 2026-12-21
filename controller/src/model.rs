@@ -30,9 +30,10 @@ pub struct Config {
     /// Как часто служба сама обновляет списки сайтов и перепроверяет способ Zapret. Без раздела — по умолчанию.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<ScheduleConfig>,
-    /// IPv6 через VPN для источников, у которых через туннель идёт весь интернет («Всё через VPN»): клиент с has_ipv6,
-    /// весь их IPv6 — в туннель (исключения и сайты с Zapret сопоставляются только по IPv4, по IPv6 они тоже идут в
-    /// туннель). Выборочные правила по доменам IPv6 не используют: адреса доменов попадают в наборы только по IPv4.
+    /// Применять правила сайтов и устройств также к IPv6. Выключено при обновлении старых настроек.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ipv6_policy: bool,
+    /// Прежний режим IPv6 только для «Всё через VPN». При ipv6_policy правила имеют приоритет.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ipv6_via_vpn: bool,
     /// Имена устройств, которые дал пользователь (MAC → имя): только для экрана «Устройства», на маршрутизацию не
@@ -116,7 +117,7 @@ impl ScheduleConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DnsConfig {
-    /// IPv4-адрес DNS-сервера для доменов, которые идут через туннель (по умолчанию 1.1.1.1).
+    /// IP-адрес DNS-сервера для доменов, которые идут через туннель (по умолчанию 1.1.1.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel_resolver: Option<String>,
     /// Шифрование вопросов к резолверу туннеля (DoH/DoT поверх туннеля): защищает и участок от VPN-сервера до DNS.
@@ -273,11 +274,12 @@ impl DnsConfig {
     /// выбирает mi-tt-admin, и решает привязка к TUN).
     pub fn tunnel_proxy_args(&self, dev: &str, mark: Option<u32>) -> Option<Result<Vec<String>, &'static str>> {
         let protocol = self.tunnel_secure?;
-        let server = match self.resolver() {
-            "1.1.1.1" | "1.0.0.1" => SecureServer::Cloudflare,
-            "8.8.8.8" | "8.8.4.4" => SecureServer::Google,
-            "94.140.14.14" | "94.140.15.15" => SecureServer::Adguard,
-            "9.9.9.9" | "149.112.112.112" => SecureServer::Quad9,
+        let resolver = self.resolver().parse::<std::net::IpAddr>().ok()?.to_string();
+        let server = match resolver.as_str() {
+            "1.1.1.1" | "1.0.0.1" | "2606:4700:4700::1111" | "2606:4700:4700::1001" => SecureServer::Cloudflare,
+            "8.8.8.8" | "8.8.4.4" | "2001:4860:4860::8888" | "2001:4860:4860::8844" => SecureServer::Google,
+            "94.140.14.14" | "94.140.15.15" | "2a10:50c0::ad1:ff" | "2a10:50c0::ad2:ff" => SecureServer::Adguard,
+            "9.9.9.9" | "149.112.112.112" | "2620:fe::fe" | "2620:fe::9" => SecureServer::Quad9,
             _ => return Some(Err("шифрование DNS через VPN есть только для Cloudflare, Google, AdGuard и Quad9 (DoT)")),
         };
         if protocol == SecureProto::Doh && server == SecureServer::Quad9 {
@@ -285,6 +287,10 @@ impl DnsConfig {
         }
         let mut a = SecureDns { protocol, server, backup: None, nextdns_id: None, url: None, ips: vec![] }.proxy_args()?;
         a[1] = format!("127.0.0.1:{DNS_TUNNEL_PORT}");
+        if resolver.contains(':') {
+            a.truncate(4);
+            a.extend(["--ip".into(), resolver]);
+        }
         // привязка к TUN обязательна: прошивка в mangle OUTPUT переписывает метку, и пакет перемаршрутизируется мимо туннеля
         // (EHOSTUNREACH); метка остаётся для правила fwmark, привязанный сокет из mitt0 не выйдет
         a.extend(["--device".to_string(), dev.to_string()]);

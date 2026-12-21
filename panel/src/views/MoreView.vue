@@ -8,7 +8,7 @@ import { ChevronDown, ChevronRight } from 'lucide-vue-next'
 import { CUSTOM_DNS, DNS_PRESETS, dnsPresetIp, dnsPresetOf, dnsToForm, formToDns, tunnelSecureModes, type DnsForm } from '../manage'
 import { config, profiles, save, serverLabel, service } from '../store'
 import { when } from '../status'
-import { saveNow, useAutosave, type Blocker } from '../autosave'
+import { useAutosave, type Blocker } from '../autosave'
 import { dnsIcon } from '../brand'
 import ServiceLogo from '../components/ServiceLogo.vue'
 import Segmented from '../components/Segmented.vue'
@@ -51,8 +51,11 @@ const onHash = () => { if (location.hash.startsWith('#more')) sub.value = fromHa
 onMounted(() => addEventListener('hashchange', onHash))
 onBeforeUnmount(() => removeEventListener('hashchange', onHash))
 
-interface Draft { dns: DnsForm }
-const toDraft = (): Draft => ({ dns: dnsToForm(config.value?.dns) })
+interface Draft { dns: DnsForm; ipv6: 'guard' | 'tunnel' | 'rules' }
+const toDraft = (): Draft => ({
+  dns: dnsToForm(config.value?.dns),
+  ipv6: config.value?.ipv6_policy ? 'rules' : config.value?.ipv6_via_vpn ? 'tunnel' : 'guard',
+})
 const draft = ref<Draft>(toDraft())
 const pristine = ref(JSON.stringify(draft.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== pristine.value)
@@ -64,7 +67,7 @@ watch(config, () => {
 /** «Свой адрес» выбран явно: пока адрес не дописан, он может совпасть с готовым или быть пустым. */
 const custom = ref(dnsPresetOf(draft.value.dns.resolver) === CUSTOM_DNS)
 const dnsChoice = computed(() => (custom.value ? CUSTOM_DNS : dnsPresetOf(draft.value.dns.resolver)))
-const DNS_OPTIONS = computed(() => [...DNS_PRESETS, { id: CUSTOM_DNS, name: t('Свой адрес'), ip: '', desc: t('Любой публичный DNS-сервер (IPv4)') }])
+const DNS_OPTIONS = computed(() => [...DNS_PRESETS, { id: CUSTOM_DNS, name: t('Свой адрес'), ip: '', desc: t('Публичный DNS-сервер IPv4 или IPv6') }])
 const dnsNote = computed(() => DNS_PRESETS.find((p) => p.id === dnsChoice.value)?.note ?? null)
 function chooseDns(id: string) {
   const ip = dnsPresetIp(id)
@@ -74,23 +77,20 @@ function chooseDns(id: string) {
 
 const totpHelp = ref(false)
 
-// ---- IPv6 через VPN (для источников «весь интернет через VPN») ----
-const ipv6 = ref(!!config.value?.ipv6_via_vpn)
-watch(() => config.value?.ipv6_via_vpn, (v) => { ipv6.value = !!v })
-async function setIpv6(v: boolean) {
-  const c = config.value
-  if (!c || !!c.ipv6_via_vpn === v) return
-  const next = { ...c }
-  if (v) next.ipv6_via_vpn = true
-  else delete next.ipv6_via_vpn
-  if (!(await saveNow(() => save(next, '')))) ipv6.value = !!config.value?.ipv6_via_vpn
-}
-
+const ipv6Modes = computed(() => [
+  { value: 'guard', label: t('Закрыть IPv6 для устройств с правилами'), hint: t('Для устройств с VPN, Zapret или блокировкой доступ в интернет останется по IPv4.') },
+  { value: 'tunnel', label: t('IPv6 только с полным VPN'), hint: t('Прежний режим. Весь IPv6 идёт через основной VPN без исключений. При выборочном VPN внешний IPv6 закрыт.') },
+  { value: 'rules', label: t('IPv4 и IPv6 по правилам'), hint: t('Выбор сайтов, исключения, блокировки и Zapret работают с обоими протоколами. Используйте DNS роутера. Для прямого доступа нужен IPv6 провайдера, для VPN — поддержка IPv6 на сервере.') },
+])
 
 // ---- автосохранение ----
 /** Адрес DNS проверяем мягко до сохранения, чтобы не отправлять недописанный «1.1». Точнее проверит контроллер. */
 const resolverOk = computed(() => {
   const v = draft.value.dns.resolver.trim()
+  if (v.includes(':')) {
+    if (draft.value.ipv6 !== 'rules' || !/^[23][0-9a-f]{3}:[0-9a-f:]+$/i.test(v)) return false
+    try { return new URL('http://[' + v + ']').hostname.startsWith('[') } catch { return false }
+  }
   return /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(v)
 })
 // ---- блокировка рекламы ----
@@ -181,7 +181,7 @@ function blocker(): Blocker | null {
   if (duplicateDns.value) return { text: t('Выберите другой резервный DNS') }
   if (!secureOk.value) return { text: t('Защищённый DNS: проверьте ID NextDNS или адрес своего сервера') }
   if (!adblockUrlOk.value) return { text: t('Ссылка на список рекламы — https://…') }
-  return resolverOk.value ? null : { text: t('Свой DNS-сервер — адрес IPv4, например 1.1.1.1.') }
+  return resolverOk.value ? null : { text: t('Укажите публичный DNS. Для адреса IPv6 выберите режим «IPv4 и IPv6 по правилам».') }
 }
 useAutosave({
   source: draft,
@@ -191,6 +191,10 @@ useAutosave({
     if (!config.value) return t('Настройки ещё не загружены.')
     const sent = JSON.stringify(draft.value)
     const next = { ...config.value }
+    delete next.ipv6_policy
+    delete next.ipv6_via_vpn
+    if (draft.value.ipv6 === 'rules') next.ipv6_policy = true
+    if (draft.value.ipv6 === 'tunnel') next.ipv6_via_vpn = true
     // свои DNS-записи правит HostsView на этой же вкладке: здесь — как они сохранены сейчас
     const dns = formToDns({ ...draft.value.dns, hosts: dnsToForm(config.value?.dns).hosts })
     if (dns) next.dns = dns
@@ -294,18 +298,16 @@ useAutosave({
         </div>
         <div v-if="dnsChoice === 'custom'" class="field dns__custom">
           <label for="dns" class="field__label">{{ t('Адрес DNS-сервера') }}</label>
-          <InputText id="dns" v-model="draft.dns.resolver" class="num" :placeholder="t('например, 1.0.0.1')" inputmode="decimal" :invalid="!resolverOk" aria-describedby="dns-hint" />
-          <span id="dns-hint" :class="resolverOk ? 'field__hint' : 'field__error'">{{ resolverOk ? t('Публичный адрес IPv4.') : t('Нужен адрес IPv4, например 1.0.0.1.') }}</span>
+          <InputText id="dns" v-model="draft.dns.resolver" class="num" :placeholder="t('например, 1.0.0.1')" spellcheck="false" :invalid="!resolverOk" aria-describedby="dns-hint" />
+          <span id="dns-hint" :class="resolverOk ? 'field__hint' : 'field__error'">{{ resolverOk ? t('Публичный адрес IPv4 или IPv6.') : t('Укажите публичный DNS. Для адреса IPv6 выберите режим «IPv4 и IPv6 по правилам».') }}</span>
         </div>
       </div>
 
-      <label class="setrow">
-        <span class="setrow__text">
-          <span class="setrow__title">{{ t('IPv6 через VPN') }}</span>
-          <span class="setrow__desc">{{ t('Для устройств, у которых через VPN идёт весь интернет («Всё через VPN» или «Весь интернет» у устройства), IPv6 тоже пойдёт через туннель. Нужен IPv6 на VPN-сервере. Остальным устройствам с правилами IPv6 по-прежнему закрыт: сайты из списков сопоставляются только по IPv4') }}</span>
-        </span>
-        <ToggleSwitch v-model="ipv6" input-id="ipv6" @update:model-value="(v: boolean) => setIpv6(v)" />
-      </label>
+      <div class="setblock">
+        <label for="ipv6" class="setrow__title">IPv6</label>
+        <Select v-model="draft.ipv6" input-id="ipv6" :options="ipv6Modes" option-label="label" option-value="value" aria-describedby="ipv6-hint" />
+        <span id="ipv6-hint" class="setrow__desc">{{ ipv6Modes.find(o => o.value === draft.ipv6)?.hint }}</span>
+      </div>
 
       <div class="setblock" role="group" aria-labelledby="secure-title">
         <span class="setrow__text">

@@ -12,6 +12,15 @@ import (
 	"golang.org/x/net/websocket"
 )
 
+func TestProbeFamily(t *testing.T) {
+	for input, want := range map[string]string{"": "4", "4": "4", "6": "6", "bogus": "4"} {
+		t.Setenv("MITT_PROBE_FAMILY", input)
+		if got := probeFamily(); got != want {
+			t.Fatalf("family %q: got %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestHello(t *testing.T) {
 	for _, tc := range []struct {
 		body  string

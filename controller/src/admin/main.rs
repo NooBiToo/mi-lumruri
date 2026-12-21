@@ -200,7 +200,12 @@ fn read_live(warnings: &mut Vec<String>) -> Result<Live, String> {
     }
     for (v6, table) in ipt_tables() {
         let prog = if v6 { "ip6tables" } else { "iptables" };
-        let t = run_s(prog, &["-w", "-t", &table, "-S"])?;
+        let t = match run_s(prog, &["-w", "-t", &table, "-S"]) {
+            Ok(t) => t,
+            // NAT66 нужен только для AmneziaWG и перенаправления Telegram.
+            Err(_) if v6 && table == "nat" => continue,
+            Err(e) => return Err(e),
+        };
         l.ipt.push(parse_ipt(&t, v6, &table));
     }
     match run_s("ipset", &["list", "-t"]) {
@@ -211,10 +216,11 @@ fn read_live(warnings: &mut Vec<String>) -> Result<Live, String> {
 }
 
 /// Порт TCP слушается (IPv4, /proc/net/tcp: состояние 0A). MI_TT_PROC — другой /proc (лаборатория).
-fn tcp_listening(port: u16) -> bool {
+fn tcp_listening(port: u16, v6: bool) -> bool {
     let proc = std::env::var("MI_TT_PROC").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/proc".into());
     let want = format!(":{port:04X}");
-    fs::read_to_string(format!("{proc}/net/tcp")).is_ok_and(|t| {
+    let table = if v6 { "tcp6" } else { "tcp" };
+    fs::read_to_string(format!("{proc}/net/{table}")).is_ok_and(|t| {
         t.lines().skip(1).any(|l| {
             let f: Vec<&str> = l.split_whitespace().collect();
             f.len() > 3 && f[1].ends_with(&want) && f[3] == "0A"
@@ -460,10 +466,11 @@ fn exec(e: &Entry, op: &'static str) -> Step {
 /// Статические наборы: новый состав во временном наборе, затем `ipset swap` — правила не видят промежуточного состояния.
 fn sync_static_sets(spec: &PolicySpec) -> Vec<String> {
     let mut errs = Vec::new();
-    for s in spec.sets.iter().filter(|s| s.kind == SetKind::Static) {
+    for s in spec.sets.iter().filter(|s| matches!(s.kind, SetKind::Static | SetKind::Static6)) {
         let tmp = format!("{}t", &s.name[..s.name.len().min(30)]);
         let _ = run_s("ipset", &["destroy", &tmp]);
-        let mut input = format!("create {tmp} hash:net family inet maxelem {}\n", (s.entries.len() * 2).max(65536));
+        let family = if s.kind == SetKind::Static6 { "inet6" } else { "inet" };
+        let mut input = format!("create {tmp} hash:net family {family} maxelem {}\n", (s.entries.len() * 2).max(65536));
         for e in &s.entries {
             input.push_str(&format!("add {tmp} {e} -exist\n"));
         }
@@ -516,7 +523,8 @@ fn change(a: &Args, target: Option<Desired>) -> ExitCode {
             }
             tun_down = d.spec.down.clone();
             // Telegram через WebSocket: прокси не слушает порт (модуля нет, не запустился) — запасной путь сразу
-            if d.spec.uses(mi_tt::plan::Act::TgWs) && !tcp_listening(mi_tt::plan::TGWS_PORT) {
+            if d.spec.uses(mi_tt::plan::Act::TgWs) && (!tcp_listening(mi_tt::plan::TGWS_PORT, false)
+                || (d.spec.v6_rules.iter().any(|r| r.act == Act::TgWs) && !tcp_listening(mi_tt::plan::TGWS_PORT, true))) {
                 d.spec = d.spec.tgws_fallback();
                 warnings.push("Telegram через WebSocket: прокси не запущен — Telegram идёт запасным путём".into());
             }

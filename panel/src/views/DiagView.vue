@@ -6,7 +6,7 @@ import InputText from 'primevue/inputtext'
 import { useConfirm } from 'primevue/useconfirm'
 import { Copy, RotateCw } from 'lucide-vue-next'
 import { api, type DiagResponse } from '../api'
-import { checkTitle, overall, overallText, reportText, siteVerdict } from '../diag'
+import { checkTitle, overall, overallText, reportText, siteVerdicts } from '../diag'
 import { normalizeDomain } from '../simple'
 import { notify, loadStatus } from '../store'
 import { when } from '../status'
@@ -23,7 +23,7 @@ const checks = computed(() => diag.value?.checks ?? [])
 const shownChecks = computed(() => checks.value.filter((c) => c.status !== 'skip'))
 const skipped = computed(() => checks.value.filter((c) => c.status === 'skip'))
 const total = computed(() => overall(checks.value))
-const verdict = computed(() => (diag.value?.site ? siteVerdict(diag.value.site) : null))
+const verdicts = computed(() => diag.value?.site ? siteVerdicts(diag.value.site) : [])
 const running = computed(() => waiting.value || !!diag.value?.running)
 
 type LogKey = 'service' | 'trusttunnel' | 'nfqws2'
@@ -133,7 +133,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         <Button type="submit" :label="t('Проверить сайт')" severity="secondary" variant="outlined" :disabled="running || !site.trim()" />
       </form>
       <span v-if="siteError" id="diag-site-note" class="field__error" aria-live="polite">{{ siteError }}</span>
-      <div v-if="verdict" class="diag__row diag__site">
+      <div v-for="verdict in verdicts" :key="verdict.title" class="diag__row diag__site">
         <span :class="['led', `led--${verdict.status}`]" aria-hidden="true" />
         <span class="diag__name">{{ verdict.title }}</span>
         <span class="diag__detail">{{ verdict.detail }}</span>

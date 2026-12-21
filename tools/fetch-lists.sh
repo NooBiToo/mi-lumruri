@@ -16,7 +16,7 @@ CTL=controller/target/release/mi-tt-ctl; [ -x "$CTL" ] || CTL=$CTL.exe
 [ -x "$CTL" ] || { echo "нет $CTL: bash tools/cargo.sh build --release --locked" >&2; exit 2; }
 RAW="https://raw.githubusercontent.com/$REPO/$SHA"
 OUT=package/lists
-rm -rf "$OUT"; mkdir -p "$OUT/Services" "$OUT/Categories" "$OUT/Russia" "$OUT/Subnets/IPv4"
+rm -rf "$OUT"; mkdir -p "$OUT/Services" "$OUT/Categories" "$OUT/Russia" "$OUT/Subnets/IPv4" "$OUT/Subnets/IPv6"
 
 # id|название|группа|путь к списку доменов (регистр подсетей — нижний)
 ROWS='youtube|YouTube|Сервисы|Services/youtube.lst
@@ -52,12 +52,16 @@ while IFS='|' read -r id name group dom; do
   if curl -sfL --proto '=https' "$RAW/$sub" -o "$OUT/$sub"; then
     if "$CTL" category-check ip "$OUT/$sub" >/dev/null; then ip=$sub; else BAD+=("$sub"); rm -f "$OUT/$sub"; fi
   else rm -f "$OUT/$sub"; fi
-  printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$group" "$dom" "$ip" >> "$OUT/.rows"
+  ip6=null; sub="Subnets/IPv6/$id.lst"
+  if curl -sfL --proto '=https' "$RAW/$sub" -o "$OUT/$sub"; then
+    if "$CTL" category-check ip "$OUT/$sub" >/dev/null; then ip6=$sub; else BAD+=("$sub"); rm -f "$OUT/$sub"; fi
+  else rm -f "$OUT/$sub"; fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$group" "$dom" "$ip" "$ip6" >> "$OUT/.rows"
 done <<< "$ROWS"
 
 node -e '
 const fs=require("fs"),[,sha,date,out]=process.argv;
-const services=fs.readFileSync(out+"/.rows","utf8").trim().split("\n").map(l=>{const [id,name,group,domains,ip]=l.split("\t");return {id,name,group,domains,ipv4:ip==="null"?null:ip}});
+const services=fs.readFileSync(out+"/.rows","utf8").trim().split("\n").map(l=>{const [id,name,group,domains,ip,ip6]=l.split("\t");return {id,name,group,domains,ipv4:ip==="null"?null:ip,ipv6:ip6==="null"?undefined:ip6}});
 fs.writeFileSync(out+"/catalog.json",JSON.stringify({source:"itdoginfo/allow-domains",commit:sha,date,services},null,2)+"\n");
 ' "$SHA" "$DATE" "$OUT"
 rm -f "$OUT/.rows"

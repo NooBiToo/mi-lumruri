@@ -82,6 +82,8 @@ describe('DNS', () => {
   it('шифрование DNS через VPN: только для готовых серверов', () => {
     expect(formToDns({ ...dnsDefault(), tunnelSecure: 'doh' })).toEqual({ tunnel_secure: 'doh' })
     expect(dnsToForm({ tunnel_secure: 'dot' }).tunnelSecure).toBe('dot')
+    expect(formToDns({ ...dnsDefault(), resolver: '2606:4700:4700::1111', tunnelSecure: 'doh' }))
+      .toEqual({ tunnel_resolver: '2606:4700:4700::1111', tunnel_secure: 'doh' })
     expect(formToDns({ ...dnsDefault(), resolver: '9.9.9.9', tunnelSecure: 'doh' })).toEqual({ tunnel_resolver: '9.9.9.9' })
     expect(formToDns({ ...dnsDefault(), resolver: '9.9.9.9', tunnelSecure: 'dot' })).toEqual({ tunnel_resolver: '9.9.9.9', tunnel_secure: 'dot' })
     expect(formToDns({ ...dnsDefault(), resolver: '203.0.113.9', tunnelSecure: 'doh' })).toEqual({ tunnel_resolver: '203.0.113.9' })

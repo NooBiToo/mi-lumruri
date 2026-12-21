@@ -224,7 +224,7 @@ TrustTunnel can open six temporary sessions in sequence to compare HTTP/2 and HT
 In the **What to open via VPN** card, choose a mode:
 
 - **Selected only** (recommended). Selected services and your own sites go through the VPN. Everything else works as usual.
-- **Everything via VPN**. All internet traffic goes through the VPN, except sites from Keep off VPN and sites with DPI bypass. IPv6 stays closed in this mode until [IPv6 via VPN](#ipv6-via-vpn) is turned on in Settings.
+- In full VPN mode, choose “Apply rules to IPv4 and IPv6” for exceptions and Zapret on both protocols.
 
 If only one device needs all its internet through the VPN, keep Selected only and turn on Whole internet for that device on the [Devices](#devices) screen.
 
@@ -329,7 +329,7 @@ Usually you do not need to change anything here. Changes save automatically. The
 **Network and DNS**
 - **Ad blocking**: for all devices at home, through the router's DNS. See [Ad blocking](#ad-blocking).
 - **DNS for sites through the VPN**: server and encryption. See [DNS](#dns) and [Secure DNS (DoH/DoT)](#secure-dns-dohdot).
-- **IPv6 via VPN**: IPv6 through the tunnel for devices whose whole internet goes through the VPN. See [IPv6 via VPN](#ipv6-via-vpn).
+- Select an IPv6 mode in **Settings → Network and DNS** to control which devices and sites use IPv6.
 - **Secure DNS for other sites**: off, DoH or DoT. See [Secure DNS (DoH/DoT)](#secure-dns-dohdot).
 - **Custom DNS records**: home servers by your own names. See [Custom DNS records](#custom-dns-records).
 
@@ -415,17 +415,15 @@ The router resolves domains of sites through the VPN via a separate DNS server, 
 
 ## IPv6 via VPN
 
-By default IPv6 does not go through the tunnel: devices with VPN, Zapret or blocking rules have outbound IPv6 closed, and they use IPv4. The **IPv6 via VPN** switch in Settings opens IPv6 through the tunnel for devices whose whole internet goes through the VPN:
+**Settings → Network and DNS → IPv6** offers three modes. Updates preserve your existing choice.
 
-- for the whole network or selected devices in Everything via VPN mode;
-- for devices that have Whole internet turned on on the Devices screen.
+- **Block IPv6 for devices with rules** is the default. Devices with VPN, Zapret or blocking rules use IPv4 for internet access.
+- **IPv6 for full VPN only** retains the old behavior. Devices using full VPN on the primary tunnel send all IPv6 traffic through that tunnel, including exceptions. Other devices with rules have external IPv6 blocked.
+- **Apply rules to IPv4 and IPv6** applies site, device and network rules to both protocols, including server selection, exceptions, blocking and Zapret. Router DNS puts A and AAAA replies into separate address sets. IPv6 prefixes in groups and categories are supported. LAN, link-local and multicast destinations stay outside the tunnel.
 
-Turn it on only if the VPN server has IPv6. Home network addresses, link-local and multicast do not go into the tunnel. If the tunnel does not work, IPv6 on these devices waits just like the rest of their traffic (or goes directly if Open directly is selected).
+Direct access requires ISP IPv6 and an address on the device. VPN access requires server support. AmneziaWG also needs an IPv6 address in its profile. Each profile keeps its own failure policy. The package does not configure WAN or LAN address assignment. Diagnostics shows the direct default route and separate site probes. Router probes cannot reproduce device-specific rules.
 
-What stays the same:
-
-- **Selected sites do not use IPv6.** dnsmasq puts only IPv4 addresses into the sets, so devices that send only selected sites through the VPN still have IPv6 closed.
-- **Exceptions go through the tunnel over IPv6.** On devices whose whole internet goes through the VPN, sites from Keep off VPN and sites with DPI bypass open directly over IPv4, but through the tunnel over IPv6: the router does not sort IPv6 by site.
+The new mode uses `ipv6_policy: true`. Before going back to an older version, select a legacy mode and an IPv4 tunnel DNS address.
 
 ## Fine-tuning via CLI
 
@@ -436,7 +434,7 @@ Under the simple screens runs the controller's rule model: source (device, netwo
 - **Sites are detected by DNS.** Domains from the lists work only while the device asks the router for DNS. If the device or browser has its own DoH/DoT ("secure DNS") turned on, the router does not see the queries, and the domain lists do not apply to that device. Service IP subnets still work in that case.
 - **A domain also matches its subdomains.** This is how dnsmasq fills ipset sets: `example.com` also captures `www.example.com`.
 - **Shared CDN IP addresses.** The route is chosen by IP addresses from DNS answers. If another site is served from the same CDN address, it also goes through the VPN.
-- **IPv6 only for "whole internet through the VPN".** Sites from the lists are matched by IPv4 only. Devices with VPN, Zapret or blocking rules have outbound IPv6 closed. The exception is devices whose whole internet goes through the VPN, with [IPv6 via VPN](#ipv6-via-vpn) turned on: all their IPv6 goes through the tunnel, including exceptions and sites with DPI bypass. This requires IPv6 on the VPN server.
+- Use router DNS for domain rules. Applications using their own DNS may bypass these rules on both protocols.
 - **Firewall reload.** A full firewall (fw3) reload removes all iptables chains. For about 1–2 seconds, until the include applies the rules again, traffic goes directly. In the lab this window was 1.2 s.
 - **The Zapret method search was tested only in a lab without DPI.** There, all targets open without Zapret, and the search ends, as expected, with "No method works better than no bypass — the previous one is kept." Only a check on the router will show how the strategies work against a specific ISP's equipment.
 - **Lists update from GitHub.** If `raw.githubusercontent.com` is not reachable directly, the lists from the package or the last downloaded ones apply.

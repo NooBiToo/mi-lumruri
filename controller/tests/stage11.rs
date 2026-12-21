@@ -352,7 +352,7 @@ fn diag_api() {
     let dd = run.join("diag");
     std::fs::create_dir_all(&dd).unwrap();
     std::fs::write(dd.join("checks.tsv"), "service\tok\tработает\nclient\tbad\tнет связи с сервером\n").unwrap();
-    std::fs::write(dd.join("site.tsv"), "domain\tyoutube.com\nip\t142.250.1.1\nsets\tmitt01d mitt02n\ndirect\t000 10.0\ntunnel\t200 0.31\n").unwrap();
+    std::fs::write(dd.join("site.tsv"), "domain\tyoutube.com\nip\t142.250.1.1\nsets\tmitt01d mitt02n\ndirect\t000 10.0\ntunnel\t200 0.31\nip6\t2001:db8::23\nsets6\tmitt01d6\ndirect6\t200 0.15\n").unwrap();
     std::fs::write(dd.join("log-service.txt"), "строка 1\nстрока 2\n").unwrap();
     std::fs::write(dd.join("started"), "100\n").unwrap();
     std::fs::write(dd.join("finished"), "105\n").unwrap();
@@ -361,10 +361,14 @@ fn diag_api() {
     std::fs::write(rnd.join("policy.json"), json!({ "rules": [
         { "from": "except", "src": { "type": "any" }, "set": "mitt00x", "act": "direct" },
         { "from": "vpn", "src": { "type": "any" }, "set": "mitt02n", "act": "tunnel" },
-        { "from": "rest", "src": { "type": "any" }, "set": null, "act": "zapret" } ] }).to_string()).unwrap();
+        { "from": "rest", "src": { "type": "any" }, "set": null, "act": "zapret" } ], "v6_rules": [
+        { "set": "mitt01d6", "act": "direct" }
+    ] }).to_string()).unwrap();
     let o = call("GET", "/diag", None);
     assert_eq!(o.body["checks"][1], json!({ "id": "client", "status": "bad", "detail": "нет связи с сервером" }), "{}", o.body);
     assert_eq!(o.body["site"]["route"], "tunnel", "{}", o.body);
+    assert_eq!(o.body["site"]["ipv6"]["route"], "direct");
+    assert_eq!(o.body["site"]["ipv6"]["direct"]["code"], 200);
     assert_eq!((&o.body["site"]["direct"]["code"], &o.body["site"]["tunnel"]["code"]), (&json!(0), &json!(200)), "{}", o.body);
     assert_eq!((&o.body["logs"]["service"][1], &o.body["logs"]["nfqws2"], &o.body["finished"]), (&json!("строка 2"), &json!([]), &json!(105)), "{}", o.body);
     // перезапуск службы — заявка

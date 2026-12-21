@@ -321,10 +321,13 @@ fn fallback(resolv: &str, q: &[u8]) -> Result<Vec<u8>, String> {
     if servers.is_empty() {
         return Err("в resolv-файле нет DNS провайдера".into());
     }
-    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    sock.set_read_timeout(Some(FALLBACK_TIMEOUT)).ok();
     let mut last = String::new();
     for ip in servers {
+        let sock = match UdpSocket::bind(if ip.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" }) {
+            Ok(sock) => sock,
+            Err(e) => { last = e.to_string(); continue; }
+        };
+        sock.set_read_timeout(Some(FALLBACK_TIMEOUT)).ok();
         let a = SocketAddr::new(ip, 53);
         if let Err(e) = sock.send_to(q, a) {
             last = e.to_string();
@@ -559,11 +562,15 @@ fn build_query(name: &str) -> Vec<u8> {
     q
 }
 
-fn probe(addr: &str, name: &str) -> i32 {
+fn probe(addr: &str, name: &str, aaaa: bool) -> i32 {
     let Ok(a) = addr.parse::<SocketAddr>() else { return 2 };
-    let Ok(s) = UdpSocket::bind("127.0.0.1:0") else { return 1 };
+    let Ok(s) = UdpSocket::bind(if a.is_ipv6() { "[::1]:0" } else { "127.0.0.1:0" }) else { return 1 };
     s.set_read_timeout(Some(Duration::from_secs(8))).ok();
-    let q = build_query(name);
+    let mut q = build_query(name);
+    if aaaa {
+        let n = q.len();
+        q[n - 3] = 28;
+    }
     if s.send_to(&q, a).is_err() {
         return 1;
     }
@@ -604,7 +611,7 @@ pub fn main() {
             println!("mi-tt-dns {}", env!("CARGO_PKG_VERSION"));
             return;
         }
-        Some("--probe") => std::process::exit(probe(args.get(1).map(String::as_str).unwrap_or(""), args.get(2).map(String::as_str).unwrap_or("example.com"))),
+        Some("--probe" | "--probe6") => std::process::exit(probe(args.get(1).map(String::as_str).unwrap_or(""), args.get(2).map(String::as_str).unwrap_or("example.com"), args[0] == "--probe6")),
         _ => {}
     }
     let a = parse_args(&args);

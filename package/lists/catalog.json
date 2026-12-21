@@ -15,21 +15,24 @@
       "name": "Instagram и Facebook",
       "group": "Сервисы",
       "domains": "Services/meta.lst",
-      "ipv4": "Subnets/IPv4/meta.lst"
+      "ipv4": "Subnets/IPv4/meta.lst",
+      "ipv6": "Subnets/IPv6/meta.lst"
     },
     {
       "id": "discord",
       "name": "Discord",
       "group": "Сервисы",
       "domains": "Services/discord.lst",
-      "ipv4": "Subnets/IPv4/discord.lst"
+      "ipv4": "Subnets/IPv4/discord.lst",
+      "ipv6": "Subnets/IPv6/discord.lst"
     },
     {
       "id": "telegram",
       "name": "Telegram",
       "group": "Сервисы",
       "domains": "Services/telegram.lst",
-      "ipv4": "Subnets/IPv4/telegram.lst"
+      "ipv4": "Subnets/IPv4/telegram.lst",
+      "ipv6": "Subnets/IPv6/telegram.lst"
     },
     {
       "id": "google_ai",
@@ -50,7 +53,8 @@
       "name": "X (Twitter)",
       "group": "Сервисы",
       "domains": "Services/twitter.lst",
-      "ipv4": "Subnets/IPv4/twitter.lst"
+      "ipv4": "Subnets/IPv4/twitter.lst",
+      "ipv6": "Subnets/IPv6/twitter.lst"
     },
     {
       "id": "google_play",
@@ -64,7 +68,8 @@
       "name": "Google Meet",
       "group": "Сервисы",
       "domains": "Services/google_meet.lst",
-      "ipv4": "Subnets/IPv4/google_meet.lst"
+      "ipv4": "Subnets/IPv4/google_meet.lst",
+      "ipv6": "Subnets/IPv6/google_meet.lst"
     },
     {
       "id": "roblox",
@@ -120,35 +125,40 @@
       "name": "Cloudflare",
       "group": "Хостинги и CDN",
       "domains": "Services/cloudflare.lst",
-      "ipv4": "Subnets/IPv4/cloudflare.lst"
+      "ipv4": "Subnets/IPv4/cloudflare.lst",
+      "ipv6": "Subnets/IPv6/cloudflare.lst"
     },
     {
       "id": "cloudfront",
       "name": "Amazon CloudFront",
       "group": "Хостинги и CDN",
       "domains": "Services/cloudfront.lst",
-      "ipv4": "Subnets/IPv4/cloudfront.lst"
+      "ipv4": "Subnets/IPv4/cloudfront.lst",
+      "ipv6": "Subnets/IPv6/cloudfront.lst"
     },
     {
       "id": "digitalocean",
       "name": "DigitalOcean",
       "group": "Хостинги и CDN",
       "domains": "Services/digitalocean.lst",
-      "ipv4": "Subnets/IPv4/digitalocean.lst"
+      "ipv4": "Subnets/IPv4/digitalocean.lst",
+      "ipv6": "Subnets/IPv6/digitalocean.lst"
     },
     {
       "id": "hetzner",
       "name": "Hetzner",
       "group": "Хостинги и CDN",
       "domains": "Services/hetzner.lst",
-      "ipv4": "Subnets/IPv4/hetzner.lst"
+      "ipv4": "Subnets/IPv4/hetzner.lst",
+      "ipv6": "Subnets/IPv6/hetzner.lst"
     },
     {
       "id": "ovh",
       "name": "OVH",
       "group": "Хостинги и CDN",
       "domains": "Services/ovh.lst",
-      "ipv4": "Subnets/IPv4/ovh.lst"
+      "ipv4": "Subnets/IPv4/ovh.lst",
+      "ipv6": "Subnets/IPv6/ovh.lst"
     },
     {
       "id": "hodca",
